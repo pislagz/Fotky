@@ -34,7 +34,9 @@ W, H = 1800, 1000
 MAC_W, MAC_H, MAC_BEZEL = 1340, 837, 20  # screen size 1440x900 scaled
 PH_W, PH_H, PH_BEZEL = 300, 649, 14  # screen size 390x844 scaled
 
-PH_TOP = 30  # extra top bezel: room for the dynamic island above the screenshot
+PH_TOP = (
+    30  # iOS status bar strip above the screenshot; the screen fills it edge to edge
+)
 
 
 def run(*args: str) -> None:
@@ -107,6 +109,83 @@ def device(
     return out
 
 
+def with_status_bar(tmp: Path, shot: Path, sw: int, sh: int, bar: int) -> Path:
+    """Screenshot scaled to sw x sh with an iOS-style status bar strip on top.
+
+    The strip uses the screenshot's own top colour, so the screen reaches the
+    top of the phone like a real iPhone and the Dynamic Island sits on it.
+    """
+    out = tmp / "phone-full.png"
+    top = subprocess.run(
+        [
+            *IM,
+            str(shot),
+            "-crop",
+            "x4+0+0",
+            "+repage",
+            "-resize",
+            "1x1!",
+            "-format",
+            "%[pixel:p{0,0}]",
+            "info:",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    rgb = subprocess.run(
+        [*IM, "xc:" + top, "-format", "%[fx:luminance]", "info:"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    ink = "#fff" if float(rgb) < 0.5 else "#000"  # light text on a dark top
+    bx, by = sw - 34, bar // 2 + 3  # battery position
+    bars = []
+    for i in range(4):  # signal bars
+        x = bx - 30 + i * 4
+        bars += ["-draw", f"rectangle {x},{by + 3 - (i + 1) * 2} {x + 2},{by + 4}"]
+    run(
+        "-size",
+        f"{sw}x{bar}",
+        f"xc:{top}",
+        "(",
+        str(shot),
+        "-resize",
+        f"{sw}x{sh}!",
+        ")",
+        "-append",
+        "-fill",
+        ink,
+        "-font",
+        "DejaVu-Sans-Bold",
+        "-pointsize",
+        "12",
+        "-annotate",
+        f"+28+{bar // 2 + 8}",
+        "9:41",
+        "-fill",
+        "none",
+        "-stroke",
+        ink,
+        "-strokewidth",
+        "1",
+        "-draw",
+        f"roundrectangle {bx},{by - 5} {bx + 19},{by + 4} 3,3",
+        "-stroke",
+        "none",
+        "-fill",
+        ink,
+        "-draw",
+        f"roundrectangle {bx + 2},{by - 3} {bx + 15},{by + 2} 1,1",
+        "-draw",
+        f"rectangle {bx + 20},{by - 2} {bx + 21},{by + 1}",
+        *bars,
+        str(out),
+    )
+    return out
+
+
 def shadow(src: Path, dst: Path, blur: str) -> None:
     run(
         str(src),
@@ -147,13 +226,12 @@ def main() -> None:
         phone = device(
             tmp,
             "phone",
-            IMG / "screen-iphone.png",
+            with_status_bar(tmp, IMG / "screen-iphone.png", PH_W, PH_H, PH_TOP),
             PH_W,
-            PH_H,
+            PH_H + PH_TOP,
             PH_BEZEL,
             58,
             44,
-            PH_TOP,
         )
         # Dynamic island, a camera dot, and the laptop base.
         run(
