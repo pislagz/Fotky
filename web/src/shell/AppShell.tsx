@@ -2,10 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import {
   ApiError,
   getMe,
+  getProfiles,
+  type Profile,
   getSetupStatus,
+  type KeepSignedInMode,
   login as apiLogin,
   logout as apiLogout,
-  setLayoutOverride as apiSetLayoutOverride,
   type SetupChoices,
   setupAdmin as apiSetupAdmin,
   type MeResponse,
@@ -15,21 +17,26 @@ import { useActiveLibrary } from "./activeLibrary";
 import DesktopShell from "./DesktopShell";
 import { isCancelled, loginWithPasskey } from "../passkeys";
 import LoginScreen, { type LoginError } from "./LoginScreen";
+import ProfilePicker from "./ProfilePicker";
 import MobileShell from "./MobileShell";
 import { parsePhotoPath } from "./route";
 import { PlaceInfoContext } from "./PlaceInfoContext";
 import SetupScreen from "./SetupScreen";
-import { isStandalone, type LayoutOverride, useLayout } from "./useLayout";
+import { isStandalone, useLayout } from "./useLayout";
 
 type Status = "loading" | "needs-setup" | "anonymous" | "authenticated";
 
 export default function AppShell() {
-  const { layout, override, setOverride, applyRemoteOverride } = useLayout();
+  const { layout } = useLayout();
+  const [keepSignedIn, setKeepSignedIn] = useState<KeepSignedInMode>("default_on");
   const [status, setStatus] = useState<Status>("loading");
   const [me, setMe] = useState<MeResponse | null>(null);
   const [blocked, setBlocked] = useState(false);
   const [loginError, setLoginError] = useState<LoginError | null>(null);
   const [setupError, setSetupError] = useState<string | null>(null);
+  // #519: undefined until loaded, null while Family login is off: the normal sign-in screen.
+  const [profiles, setProfiles] = useState<Profile[] | null | undefined>(undefined);
+  const [otherUser, setOtherUser] = useState(false);
   // Captured once at mount, so a "Copy Link" URL survives a sign-in
   // round-trip (the login screen renders from this same component) and
   // still opens the photo once `me` resolves.
@@ -59,25 +66,42 @@ export default function AppShell() {
       const response = await getMe();
       setMe(response);
       setStatus("authenticated");
-      // The server is authoritative once it answers -- localStorage was
-      // only this render's fast default.
-      applyRemoteOverride(response.layout_override ?? "auto");
+      return true;
     } catch (error) {
       if (error instanceof ApiError && error.status === 403 && error.code === "tailnet_identity_not_allowed") {
         setBlocked(true);
-        return;
+        return false;
       }
       setMe(null);
       setStatus("anonymous");
+      return false;
     }
-  }, [applyRemoteOverride]);
+  }, []);
+
+  // #522: sign-in is a fetch, so the page never navigates and Safari only
+  // treats the password form as "submitted" at the next history change (a tab
+  // switch). Push one entry right after a successful sign-in so the Save
+  // Password prompt shows now. Same URL, so a deep link survives; the entry
+  // behind it renders the signed-in app, so Back never shows the sign-in screen.
+  function markSignedIn() {
+    const { pathname, search } = window.location;
+    window.history.pushState({ signedIn: true }, "", pathname + search);
+  }
+
+  useEffect(() => {
+    if (status !== "anonymous") return;
+    getProfiles()
+      .then((list) => setProfiles(list && list.length > 0 ? list : null))
+      .catch(() => setProfiles(null));
+  }, [status]);
 
   useEffect(() => {
     (async () => {
       // Checked once up front, before `/api/me`: a fresh install has no
       // admin yet, so "Sign in" would have nothing to sign in to.
       try {
-        const { needs_setup } = await getSetupStatus();
+        const { needs_setup, keep_signed_in } = await getSetupStatus();
+        if (keep_signed_in) setKeepSignedIn(keep_signed_in);
         if (needs_setup) {
           setStatus("needs-setup");
           return;
@@ -95,7 +119,7 @@ export default function AppShell() {
     try {
       await apiSetupAdmin(username, password, choices);
       await apiLogin(username, password, false, isStandalone() ? "pwa" : "desktop");
-      await refreshMe();
+      if (await refreshMe()) markSignedIn();
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
         // Someone else's first-run request won the race; this is now a
@@ -105,14 +129,6 @@ export default function AppShell() {
       }
       setSetupError(error instanceof ApiError ? error.message : "Could not create the admin account. Try again.");
     }
-  }
-
-  function handleLayoutOverrideChange(value: LayoutOverride) {
-    setOverride(value);
-    apiSetLayoutOverride(value === "auto" ? null : value).catch(() => {
-      // Best-effort: the local choice still applies this session even if
-      // the server write fails (offline tab, expired session, ...).
-    });
   }
 
   function reportLoginError(error: unknown) {
@@ -135,21 +151,21 @@ export default function AppShell() {
     setLoginError({ kind: "generic", message: error.message });
   }
 
-  async function handleLogin(username: string, password: string) {
+  async function handleLogin(username: string, password: string, rememberMe: boolean) {
     setLoginError(null);
     try {
-      await apiLogin(username, password, false, isStandalone() ? "pwa" : "desktop");
-      await refreshMe();
+      await apiLogin(username, password, rememberMe, isStandalone() ? "pwa" : "desktop");
+      if (await refreshMe()) markSignedIn();
     } catch (error) {
       reportLoginError(error);
     }
   }
 
-  async function handlePasskeyLogin() {
+  async function handlePasskeyLogin(rememberMe: boolean) {
     setLoginError(null);
     try {
-      await loginWithPasskey(false, isStandalone() ? "pwa" : "desktop");
-      await refreshMe();
+      await loginWithPasskey(rememberMe, isStandalone() ? "pwa" : "desktop");
+      if (await refreshMe()) markSignedIn();
     } catch (error) {
       if (!isCancelled(error)) reportLoginError(error);
     }
@@ -161,6 +177,8 @@ export default function AppShell() {
     // see a cached navigation from before this logout.
     navigator.serviceWorker?.controller?.postMessage({ type: "CLEAR_CACHE" });
     setMe(null);
+    setOtherUser(false);
+    setProfiles(undefined);
     setStatus("anonymous");
   }
 
@@ -176,8 +194,33 @@ export default function AppShell() {
     return <SetupScreen layout={layout} error={setupError} onSubmit={handleSetup} />;
   }
 
+  if ((status === "anonymous" || me === null) && profiles === undefined) {
+    return null;
+  }
+
+  if ((status === "anonymous" || me === null) && profiles && !otherUser) {
+    return (
+      <ProfilePicker
+        layout={layout}
+        profiles={profiles}
+        keepSignedIn={keepSignedIn}
+        onSignedIn={refreshMe}
+        onOtherUser={() => setOtherUser(true)}
+      />
+    );
+  }
+
   if (status === "anonymous" || me === null) {
-    return <LoginScreen layout={layout} error={loginError} onSubmit={handleLogin} onPasskey={handlePasskeyLogin} />;
+    return (
+      <LoginScreen
+        layout={layout}
+        keepSignedIn={keepSignedIn}
+        error={loginError}
+        onSubmit={handleLogin}
+        onPasskey={handlePasskeyLogin}
+        onBackToProfiles={profiles ? () => setOtherUser(false) : undefined}
+      />
+    );
   }
 
   const deepLinkAssetId = deepLink && activeLibraryId === deepLink.libraryId ? deepLink.assetId : undefined;
@@ -191,12 +234,11 @@ export default function AppShell() {
           me={me}
           activeLibraryId={activeLibraryId}
           onActiveLibraryChange={setActiveLibraryId}
-          layoutOverride={override}
-          onLayoutOverrideChange={handleLayoutOverrideChange}
           onLogout={handleLogout}
           deepLinkAssetId={deepLinkAssetId}
           onDeepLinkConsumed={consumeDeepLink}
           onNoteDismissed={refreshMe}
+          onAvatarChanged={refreshMe}
         />
       </PlaceInfoContext.Provider>
     );
@@ -208,12 +250,11 @@ export default function AppShell() {
         me={me}
         activeLibraryId={activeLibraryId}
         onActiveLibraryChange={setActiveLibraryId}
-        layoutOverride={override}
-        onLayoutOverrideChange={handleLayoutOverrideChange}
         onLogout={handleLogout}
         deepLinkAssetId={deepLinkAssetId}
         onDeepLinkConsumed={consumeDeepLink}
         onNoteDismissed={refreshMe}
+          onAvatarChanged={refreshMe}
       />
     </PlaceInfoContext.Provider>
   );

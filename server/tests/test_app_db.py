@@ -158,3 +158,80 @@ def test_migration_17_flags_already_indexed_libraries_for_a_reindex(
         assert flags == {"A": 1, "B": 0}
     finally:
         conn.close()
+
+
+def test_missing_fts5_fails_startup_with_a_clear_message(tmp_path, monkeypatch, caplog):
+    # A module name SQLite does not have stands in for a build without FTS5.
+    monkeypatch.setattr(
+        app_db, "_MIGRATIONS", [["CREATE VIRTUAL TABLE t USING fts5_absent(a)"]]
+    )
+
+    with (
+        caplog.at_level("ERROR", logger="photos_viewer.app_db"),
+        pytest.raises(RuntimeError, match="without FTS5"),
+    ):
+        app_db.connect(tmp_path)
+
+    assert "without FTS5" in caplog.text
+    # The failed migration left nothing behind.
+    conn = sqlite3.connect(app_db.db_path(tmp_path))
+    try:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_connect_uses_wal(tmp_path):
+    conn = app_db.connect(tmp_path)
+    try:
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+        assert conn.execute("PRAGMA synchronous").fetchone()[0] == 1  # NORMAL
+    finally:
+        conn.close()
+
+
+def test_reader_connects_and_reads_while_writer_holds_big_transaction(tmp_path):
+    writer = app_db.connect(tmp_path)
+    writer.execute("INSERT INTO libraries (display_name, path) VALUES ('A', '/a')")
+    writer.commit()
+    writer.execute("BEGIN IMMEDIATE")
+    # Large enough to overflow the page cache, which locks out readers in
+    # rollback-journal mode.
+    for i in range(5000):
+        writer.execute(
+            "INSERT INTO assets (library_id, uuid, filename) VALUES (1, ?, ?)",
+            (f"u{i}", "x" * 600),
+        )
+    reader = app_db.connect(tmp_path)
+    try:
+        reader.execute("PRAGMA busy_timeout = 100")
+        assert reader.execute("SELECT count(*) FROM assets").fetchone()[0] == 0
+    finally:
+        reader.close()
+        writer.rollback()
+        writer.close()
+
+
+def test_migration_29_indexes_audit_log_and_upgrades_a_v28_db(tmp_path, monkeypatch):
+    full = app_db._MIGRATIONS
+    monkeypatch.setattr(app_db, "_MIGRATIONS", full[:28])
+    conn = app_db.connect(tmp_path)
+    conn.execute("INSERT INTO libraries (display_name, path) VALUES ('A', '/a')")
+    conn.execute("INSERT INTO audit_log (library_id, action) VALUES (1, 'download')")
+    conn.commit()
+    monkeypatch.setattr(app_db, "_MIGRATIONS", full)
+    app_db.migrate(conn)
+    try:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == len(full)
+        assert conn.execute("SELECT count(*) FROM audit_log").fetchone()[0] == 1
+        for col in ("asset_id", "library_id"):
+            plan = " ".join(
+                r[3]
+                for r in conn.execute(
+                    f"EXPLAIN QUERY PLAN SELECT 1 FROM audit_log WHERE {col} = ?",
+                    (1,),
+                )
+            )
+            assert f"idx_audit_log_{col}" in plan
+    finally:
+        conn.close()

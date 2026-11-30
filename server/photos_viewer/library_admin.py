@@ -26,11 +26,22 @@ import os
 import pathlib
 import re
 import sqlite3
+import threading
+import time
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import app_db, indexer, libraries, library_prewarm, library_watch, session_auth
+from . import (
+    app_db,
+    indexer,
+    libraries,
+    library_folders,
+    library_health,
+    library_prewarm,
+    library_watch,
+    session_auth,
+)
 from .libraries import UnsupportedPhotosVersionError, open_library_readonly
 
 logger = logging.getLogger(__name__)
@@ -45,8 +56,27 @@ class LibraryAddRequest(BaseModel):
     display_name: str | None = Field(default=None, min_length=1, max_length=255)
 
 
+class LibraryFromScanRequest(BaseModel):
+    candidate_path: str
+    display_name: str | None = Field(default=None, min_length=1, max_length=255)
+
+
 class LibraryRenameRequest(BaseModel):
     display_name: str = Field(min_length=1, max_length=255)
+
+
+class UtilitiesRequest(BaseModel):
+    """#518: any subset; omitted fields stay as they are."""
+
+    enabled: bool | None = None
+    imports: bool | None = None
+    hidden: bool | None = None
+
+
+class UtilitiesSettings(BaseModel):
+    enabled: bool = False
+    imports: bool = False
+    hidden: bool = False
 
 
 class LibraryResponse(BaseModel):
@@ -54,6 +84,7 @@ class LibraryResponse(BaseModel):
     display_name: str
     path: str
     created_at: str
+    utilities: UtilitiesSettings = UtilitiesSettings()
 
 
 class LibraryWarning(BaseModel):
@@ -196,9 +227,20 @@ def _suggest_replacements(
     db: sqlite3.Connection, path: pathlib.Path, last_signature: str | None = None
 ) -> list[ReplaceSuggestion]:
     """Unregistered packages next to a missing one, best match first. Only
-    stats at the top level: the package and its `Photos.sqlite`, no walk."""
-    if path.exists():
+    stats at the top level: the package and its `Photos.sqlite`, no walk.
+    A drive macOS remounted as `Name 1` comes first: the same package there."""
+    if library_health.exists(path):
         return []
+    probe = library_health.probe_path(path)
+    if probe.renamed_to is not None:
+        return [
+            ReplaceSuggestion(
+                path=str(probe.renamed_to),
+                name=probe.renamed_to.name,
+                message=f"The drive now shows up as {probe.renamed_to.parent}. "
+                f"Use the library there?",
+            )
+        ]
     try:
         entries = [
             p
@@ -234,6 +276,11 @@ def _suggest_replacements(
     ]
 
 
+class IndexProgress(BaseModel):
+    done: int
+    total: int
+
+
 class LibraryStatusResponse(BaseModel):
     id: int
     display_name: str
@@ -242,9 +289,19 @@ class LibraryStatusResponse(BaseModel):
     video_count: int | None = None
     people_count: int | None = None
     total_size_bytes: int | None = None
+    # Real bytes under the package on disk (a capped, cached walk; see
+    # `_tree_size`). `disk_size_estimated` means the walk hit its cap, so the
+    # number is a lower bound. None when the path is missing.
+    disk_size_bytes: int | None = None
+    disk_size_estimated: bool = False
+    # Bytes of this library's thumbnail cache under the data dir (same capped
+    # walk); None when the route has no cache dir.
+    thumb_cache_bytes: int | None = None
     last_indexed_at: str | None = None
     index_state: str | None = None
     index_error: str | None = None
+    # #252: while a walk runs, assets walked so far and the library's total.
+    index_progress: IndexProgress | None = None
     prewarm_progress: float | None = None
     prewarm: library_prewarm.PrewarmStatus | None = None
     warnings: list[LibraryWarning]
@@ -259,17 +316,35 @@ class LibraryStatusResponse(BaseModel):
     alternatives: list[ReplaceSuggestion] = []
 
 
-def _validate_library_path(path: pathlib.Path) -> None:
+def _validate_library_path(
+    path: pathlib.Path, db: sqlite3.Connection | None = None
+) -> None:
     """Raise a 400 with an admin-facing message for a bad path, a missing
     mount, an unsupported Photos version, or an unreadable library. Returns
     normally only when `path` is a readable, supported `.photoslibrary`."""
-    if not path.exists():
-        if not path.parent.exists():
+    probe = library_health.probe_path(path)
+    if probe.code == library_health.VOLUME_RENAMED:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{path} does not exist, but the same library is at {probe.renamed_to}. "
+            + library_health.message(probe.code, renamed=str(probe.renamed_to)),
+        )
+    if probe.code in (library_health.NO_PERMISSION, library_health.DRIVE_ERROR):
+        raise HTTPException(
+            status_code=400,
+            detail=f"{path} can't be read ({probe.detail}). "
+            + library_health.message(probe.code),
+        )
+    if not library_health.exists(path):
+        if not library_health.exists(path.parent):
             raise HTTPException(
                 status_code=400,
                 detail=f"{path.parent} does not exist -- is the drive mounted?",
             )
-        raise HTTPException(status_code=400, detail=f"{path} does not exist")
+        detail = f"{path} does not exist"
+        if db is not None:
+            detail += ". " + library_folders.nearby_hint(db, path)
+        raise HTTPException(status_code=400, detail=detail)
     if path.suffix != ".photoslibrary":
         raise HTTPException(
             status_code=400, detail=f"{path} does not end in .photoslibrary"
@@ -290,8 +365,15 @@ def _validate_library_path(path: pathlib.Path) -> None:
     except UnsupportedPhotosVersionError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
+        code = library_health.classify(exc)
+        hint = (
+            " " + library_health.message(code)
+            if code in library_health.TRANSIENT
+            else ""
+        )
         raise HTTPException(
-            status_code=400, detail=f"could not open {path} as a Photos library: {exc}"
+            status_code=400,
+            detail=f"could not open {path} as a Photos library: {exc}.{hint}",
         ) from exc
     else:
         opened.close()
@@ -307,6 +389,11 @@ def _to_response(row: sqlite3.Row) -> LibraryResponse:
         display_name=row["display_name"],
         path=row["path"],
         created_at=row["created_at"],
+        utilities=UtilitiesSettings(
+            enabled=bool(row["utilities_enabled"]),
+            imports=bool(row["utilities_imports"]),
+            hidden=bool(row["utilities_hidden"]),
+        ),
     )
 
 
@@ -325,7 +412,7 @@ def _total_size_bytes(
     filesystem walk of a package that can be terabytes. Still `None` when
     the drive is unmounted -- a SQL sum alone would silently keep returning
     the last-good total for a library whose directory just vanished."""
-    if not path.exists():
+    if not library_health.exists(path):
         return None
     total = db.execute(
         "SELECT SUM(original_filesize) FROM assets WHERE library_id = ? AND hidden = 0",
@@ -334,35 +421,110 @@ def _total_size_bytes(
     return total or 0
 
 
-def _warnings_for(path: pathlib.Path) -> list[LibraryWarning]:
-    if not path.exists():
+# A package can hold millions of files, so a size walk stops after this many
+# entries or seconds and reports a lower bound; results are cached so polling
+# the status route does not re-walk the tree on every request.
+_WALK_MAX_ENTRIES = 200_000
+_WALK_MAX_SECONDS = 1.0
+_DISK_SIZE_TTL_SECONDS = 600.0
+_CACHE_SIZE_TTL_SECONDS = 30.0
+_size_cache: dict[str, tuple[float, int, bool]] = {}
+_size_cache_lock = threading.Lock()
+
+
+def _tree_size(root: pathlib.Path, ttl: float) -> tuple[int, bool]:
+    """(bytes, estimated) for the files under `root`, read-only (stat only,
+    symlinks not followed). `estimated` is True when a cap cut the walk."""
+    key = str(root)
+    now = time.monotonic()
+    with _size_cache_lock:
+        hit = _size_cache.get(key)
+        if hit is not None and now - hit[0] < ttl:
+            return hit[1], hit[2]
+    deadline = now + _WALK_MAX_SECONDS
+    total = 0
+    seen = 0
+    estimated = False
+    stack = [str(root)]
+    while stack and not estimated:
+        try:
+            with os.scandir(stack.pop()) as entries:
+                for entry in entries:
+                    seen += 1
+                    if seen > _WALK_MAX_ENTRIES or time.monotonic() > deadline:
+                        estimated = True
+                        break
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(entry.path)
+                        elif entry.is_file(follow_symlinks=False):
+                            total += entry.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    with _size_cache_lock:
+        _size_cache[key] = (time.monotonic(), total, estimated)
+    return total, estimated
+
+
+def _warnings_for(row: sqlite3.Row) -> list[LibraryWarning]:
+    """Cheap by design (#461): a status poll used to copy and fully open the
+    library, which for a big one meant gigabytes of temp copies per poll, and
+    reported any failure, even Photos writing to it, as "is the drive
+    mounted?". Now it is a stat/permission probe plus the last recorded
+    failure from the checker or indexer."""
+    path = pathlib.Path(row["path"])
+    probe = library_health.probe_path(path)
+    if not probe.ok:
         return [
             LibraryWarning(
-                code="drive_not_mounted",
-                message=f"{path} is not reachable -- is the drive mounted?",
+                code=probe.code,
+                message=library_health.message(
+                    probe.code, renamed=str(probe.renamed_to)
+                ),
             )
         ]
     warnings: list[LibraryWarning] = []
-    if libraries.library_is_locked(path):
+    busy = row["in_place_since"] is not None or (
+        row["problem_code"] == library_health.PHOTOS_BUSY
+    )
+    if not busy and libraries.library_is_locked(path):
+        busy = True
+    if busy:
         warnings.append(
             LibraryWarning(
-                code="library_open",
-                message="Photos.app (or another process) currently has this library open",
+                code=library_health.PHOTOS_BUSY,
+                message=library_health.message(library_health.PHOTOS_BUSY),
             )
         )
-    try:
-        opened = open_library_readonly(path)
-    except UnsupportedPhotosVersionError as exc:
-        warnings.append(LibraryWarning(code="unsupported_version", message=str(exc)))
-    except Exception as exc:  # noqa: BLE001 -- any open failure becomes a status warning, not a 500
-        warnings.append(
-            LibraryWarning(
-                code="unreadable", message=f"{path} could not be opened: {exc}"
-            )
-        )
-    else:
-        opened.close()
+    code = row["problem_code"]
+    if (
+        code in (library_health.UNREADABLE, library_health.INCOMPLETE)
+        and row["pending_signature"] is not None
+        and row["in_place_since"] is None
+    ):
+        # A new copy still arriving: "Being updated" and its reason say it.
+        code = None
+    if code and code != library_health.PHOTOS_BUSY and code not in _PROBE_CODES:
+        text = library_health.message(code)
+        if code in (library_health.UNSUPPORTED_VERSION, library_health.UNREADABLE):
+            text = row["problem_detail"] or text
+        if row["retry_after"]:
+            text += f" Next try: {row['retry_after']}."
+        warnings.append(LibraryWarning(code=code, message=text))
     return warnings
+
+
+_PROBE_CODES = frozenset(
+    {
+        library_health.NOT_MOUNTED,
+        library_health.VOLUME_RENAMED,
+        library_health.LIBRARY_MISSING,
+        library_health.NO_PERMISSION,
+        library_health.DRIVE_ERROR,
+    }
+)
 
 
 _mark_indexing = library_watch.mark_indexing
@@ -393,13 +555,21 @@ def _run_index_job(
         indexer.index_library(conn, library_id, path, force=force)
         _mark_indexed(conn, library_id)
     except Exception as exc:
-        _mark_index_error(conn, library_id, str(exc))
-        logger.warning(
-            "background index of library %s (%s) failed",
+        code = library_health.classify(exc)
+        if code in library_health.TRANSIENT:
+            # The checker retries it with backoff; not an error to show.
+            _mark_indexed(conn, library_id)
+        else:
+            _mark_index_error(conn, library_id, str(exc))
+        library_watch.record_problem(
+            conn,
             library_id,
-            path,
-            exc_info=True,
+            code,
+            str(exc),
+            phase="index",
+            err=library_health.error_errno(exc),
         )
+        logger.debug("background index of library %s failed", library_id, exc_info=True)
     finally:
         conn.close()
         lock.release()
@@ -474,13 +644,26 @@ def _index_counts(
     }
 
 
-def _build_status(db: sqlite3.Connection, row: sqlite3.Row) -> LibraryStatusResponse:
+def _index_progress(row: sqlite3.Row) -> IndexProgress | None:
+    if row["index_state"] != "indexing":
+        return None
+    progress = indexer.index_progress(row["id"])
+    if progress is None:
+        return None
+    return IndexProgress(done=progress[0], total=progress[1])
+
+
+def _build_status(
+    db: sqlite3.Connection,
+    row: sqlite3.Row,
+    cache_dir: pathlib.Path | None = None,
+) -> LibraryStatusResponse:
     path = pathlib.Path(row["path"])
     _maybe_reindex(db, row)
     row = _get_library_or_404(db, row["id"])
     updating, updating_reason = library_watch.availability(row)
     runs = _recent_runs(db, row["id"])
-    warnings = _warnings_for(path)
+    warnings = _warnings_for(row)
     if library_watch.pending_too_long(row):
         warnings.append(
             LibraryWarning(
@@ -500,14 +683,25 @@ def _build_status(db: sqlite3.Connection, row: sqlite3.Row) -> LibraryStatusResp
             )
         )
     suggestions = _suggest_replacements(db, path, row["last_indexed_signature"])
+    disk_size: int | None = None
+    disk_estimated = False
+    if library_health.exists(path):
+        disk_size, disk_estimated = _tree_size(path, _DISK_SIZE_TTL_SECONDS)
+    thumb_cache: int | None = None
+    if cache_dir is not None:
+        thumb_cache = _tree_size(cache_dir / str(row["id"]), _CACHE_SIZE_TTL_SECONDS)[0]
     return LibraryStatusResponse(
         id=row["id"],
         display_name=row["display_name"],
         path=row["path"],
         total_size_bytes=_total_size_bytes(db, row["id"], path),
+        disk_size_bytes=disk_size,
+        disk_size_estimated=disk_estimated,
+        thumb_cache_bytes=thumb_cache,
         last_indexed_at=row["last_indexed_at"],
         index_state=row["index_state"],
         index_error=row["index_error"],
+        index_progress=_index_progress(row),
         prewarm_progress=library_prewarm.progress(prewarm),
         prewarm=prewarm,
         warnings=warnings,
@@ -537,7 +731,7 @@ def add_library(
     # Resolve first so `x/../Lib.photoslibrary` and symlinks can't register
     # the same package twice.
     path = pathlib.Path(payload.path).resolve()
-    _validate_library_path(path)
+    _validate_library_path(path, db)
     display_name = payload.display_name or _default_display_name(path)
     if path in _registered_paths(db):
         raise HTTPException(status_code=409, detail="this path is already registered")
@@ -572,6 +766,45 @@ def add_library(
     )
     _schedule_index_job(background_tasks, data_dir, library_id, path, force=True)
     return _to_response(_get_library_or_404(db, library_id))
+
+
+@router.post(
+    "/api/admin/libraries/from-scan",
+    response_model=LibraryResponse,
+    status_code=201,
+    dependencies=[Depends(session_auth.reject_cross_site_requests)],
+)
+def add_library_from_scan(
+    payload: LibraryFromScanRequest,
+    background_tasks: BackgroundTasks,
+    admin: sqlite3.Row = Depends(session_auth.require_admin),
+    db: sqlite3.Connection = Depends(session_auth.get_db),
+    data_dir: pathlib.Path = Depends(session_auth.get_data_dir),
+) -> LibraryResponse:
+    """Register a package the folder scan lists. Unlike `POST /libraries`, a
+    path that is not in the current scan results is refused, so the picker
+    cannot register an arbitrary location."""
+    listed = next(
+        (
+            p
+            for p in library_folders.found_packages(db)
+            if str(p) == payload.candidate_path
+        ),
+        None,
+    )
+    if listed is None:
+        raise HTTPException(
+            status_code=400,
+            detail="That library is not in the folders being scanned. "
+            "Refresh the list and pick it again.",
+        )
+    return add_library(
+        LibraryAddRequest(path=str(listed), display_name=payload.display_name),
+        background_tasks,
+        admin,
+        db,
+        data_dir,
+    )
 
 
 @router.get("/api/admin/libraries", response_model=list[LibraryResponse])
@@ -609,6 +842,44 @@ def rename_library(
     return _to_response(_get_library_or_404(db, library_id))
 
 
+@router.put(
+    "/api/admin/libraries/{library_id}/utilities",
+    response_model=LibraryResponse,
+    dependencies=[Depends(session_auth.reject_cross_site_requests)],
+)
+def set_library_utilities(
+    library_id: int,
+    payload: UtilitiesRequest,
+    admin: sqlite3.Row = Depends(session_auth.require_admin),
+    db: sqlite3.Connection = Depends(session_auth.get_db),
+) -> LibraryResponse:
+    """#518: item flags are kept while the section is off, so turning it back
+    on restores them; the readers AND them with the section switch."""
+    _get_library_or_404(db, library_id)
+    changes = {
+        "utilities_enabled": payload.enabled,
+        "utilities_imports": payload.imports,
+        "utilities_hidden": payload.hidden,
+    }
+    changes = {col: int(v) for col, v in changes.items() if v is not None}
+    if changes:
+        sets = ", ".join(f"{col} = ?" for col in changes)
+        db.execute(
+            f"UPDATE libraries SET {sets} WHERE id = ?",
+            (*changes.values(), library_id),
+        )
+        app_db.write_audit_log(
+            db,
+            "library.utilities",
+            library_id=library_id,
+            actor=admin["username"],
+            detail=", ".join(
+                f"{c.removeprefix('utilities_')}={v}" for c, v in changes.items()
+            ),
+        )
+    return _to_response(_get_library_or_404(db, library_id))
+
+
 @router.delete(
     "/api/admin/libraries/{library_id}",
     status_code=204,
@@ -632,6 +903,18 @@ def remove_library(
     )
 
 
+@router.get("/api/admin/libraries/status", response_model=list[LibraryStatusResponse])
+def all_library_status(
+    admin: sqlite3.Row = Depends(session_auth.require_admin),
+    db: sqlite3.Connection = Depends(session_auth.get_db),
+    cache_dir: pathlib.Path = Depends(session_auth.get_media_cache_dir),
+) -> list[LibraryStatusResponse]:
+    """Every library's status in one request (same rows as the per-library
+    route, ordered by id)."""
+    rows = db.execute("SELECT * FROM libraries ORDER BY id").fetchall()
+    return [_build_status(db, row, cache_dir) for row in rows]
+
+
 @router.get(
     "/api/admin/libraries/{library_id}/status", response_model=LibraryStatusResponse
 )
@@ -639,9 +922,10 @@ def library_status(
     library_id: int,
     admin: sqlite3.Row = Depends(session_auth.require_admin),
     db: sqlite3.Connection = Depends(session_auth.get_db),
+    cache_dir: pathlib.Path = Depends(session_auth.get_media_cache_dir),
 ) -> LibraryStatusResponse:
     row = _get_library_or_404(db, library_id)
-    return _build_status(db, row)
+    return _build_status(db, row, cache_dir)
 
 
 class CheckNowResponse(BaseModel):
@@ -684,17 +968,27 @@ def reindex_library(
     response body reports the fresh counts."""
     row = _get_library_or_404(db, library_id)
     path = pathlib.Path(row["path"])
-    if not path.exists():
-        raise HTTPException(
-            status_code=400, detail=f"{path} is not reachable -- is the drive mounted?"
-        )
+    probe = library_health.probe_path(path)
+    if not probe.ok:
+        detail = library_health.message(probe.code, renamed=str(probe.renamed_to))
+        if probe.code == library_health.NOT_MOUNTED:
+            detail = f"{path} is not reachable -- is the drive mounted? {detail}"
+        raise HTTPException(status_code=400, detail=detail)
     lock = _lock_for(library_id)
     lock.acquire()
     try:
         _mark_indexing(db, library_id)
-        opened, reason = library_watch.check_ready(path)
+        opened, reason, code = library_watch.check_ready_detailed(path)
         if opened is None:
             _mark_indexed(db, library_id)
+            library_watch.record_problem(
+                db,
+                library_id,
+                code or library_health.UNREADABLE,
+                reason,
+                phase="admin",
+                backoff=False,
+            )
             raise HTTPException(
                 status_code=400, detail=f"could not re-index {path}: {reason}"
             )
@@ -706,10 +1000,24 @@ def reindex_library(
             _mark_index_error(db, library_id, str(exc))
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:
-            _mark_index_error(db, library_id, str(exc))
-            raise HTTPException(
-                status_code=400, detail=f"could not re-index {path}: {exc}"
-            ) from exc
+            code = library_health.classify(exc)
+            library_watch.record_problem(
+                db,
+                library_id,
+                code,
+                str(exc),
+                phase="admin",
+                err=library_health.error_errno(exc),
+                backoff=False,
+            )
+            if code in library_health.TRANSIENT:
+                # The last good index stays in place; nothing is broken.
+                _mark_indexed(db, library_id)
+                detail = f"could not re-index {path}: {library_health.message(code)}"
+            else:
+                _mark_index_error(db, library_id, str(exc))
+                detail = f"could not re-index {path}: {exc}"
+            raise HTTPException(status_code=400, detail=detail) from exc
         else:
             _mark_indexed(db, library_id)
     finally:
@@ -772,7 +1080,7 @@ def _preview_replace(
     """Reads the new package on `open_library_readonly`'s temp copy only.
     With `keep_open` the handle is returned (caller closes or hands it to the
     indexer) so a confirm does not copy a big package a second time."""
-    _validate_library_path(new_path)
+    _validate_library_path(new_path, db)
     if new_path in _registered_paths(db, exclude_id=row["id"]):
         raise HTTPException(
             status_code=409, detail="this path is already registered as another library"

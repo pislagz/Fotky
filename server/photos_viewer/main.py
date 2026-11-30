@@ -20,12 +20,14 @@ from fastapi.responses import FileResponse, Response
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 
-from . import app_db, place_names
+from . import app_db, libraries, place_names
 from .admin_panel import router as admin_panel_router
+from .family_login import router as family_login_router
 from .library_admin import reset_stale_indexing_state
 from .library_admin import router as library_admin_router
 from .library_albums import router as library_albums_router
 from .library_assets import router as library_assets_router
+from .library_folders import router as library_folders_router
 from .library_map import router as library_map_router
 from .library_people import router as library_people_router
 from .library_prewarm import PrewarmWorker
@@ -41,6 +43,7 @@ from .session_auth import (
 )
 from .session_auth import router as auth_router
 from .session_passkeys import router as passkeys_router
+from .user_avatar import router as user_avatar_router
 
 logger = logging.getLogger(__name__)
 
@@ -199,6 +202,8 @@ def _reset_stale_indexing_on_startup(app: FastAPI) -> None:
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     _reset_stale_indexing_on_startup(app)
+    # #461: temp copies of Photos.sqlite left by a killed index can be GBs each.
+    libraries.cleanup_stale_tempdirs()
     place_names.refresh_labels_on_startup(
         app.dependency_overrides.get(get_data_dir, get_data_dir)()
     )
@@ -229,7 +234,9 @@ def create_app(web_dist_dir: pathlib.Path | None = None) -> FastAPI:
     app.add_middleware(_SecurityHeadersMiddleware)
     app.include_router(auth_router)
     app.include_router(passkeys_router)
+    app.include_router(family_login_router)
     app.include_router(library_admin_router)
+    app.include_router(library_folders_router)
     app.include_router(library_albums_router)
     app.include_router(library_people_router)
     app.include_router(library_map_router)
@@ -237,6 +244,7 @@ def create_app(web_dist_dir: pathlib.Path | None = None) -> FastAPI:
     app.include_router(library_assets_router)
     app.include_router(library_zip_router)
     app.include_router(library_prewarm_router)
+    app.include_router(user_avatar_router)
     app.include_router(admin_panel_router)
 
     @app.get("/api/health")

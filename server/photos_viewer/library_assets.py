@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field
 from . import (
     app_db,
     library_albums,
+    library_health,
     library_map,
     library_people,
     library_watch,
@@ -125,9 +126,36 @@ class UpdatedNote(BaseModel):
     finished_at: str | None
 
 
+class UtilitiesVisibility(BaseModel):
+    """#518: which Utilities items the admin shows for this library. Item
+    flags are already ANDed with the section switch."""
+
+    enabled: bool = False
+    imports: bool = False
+    hidden: bool = False
+
+
+def utilities_for(row: sqlite3.Row) -> UtilitiesVisibility:
+    on = bool(row["utilities_enabled"])
+    return UtilitiesVisibility(
+        enabled=on,
+        imports=on and bool(row["utilities_imports"]),
+        hidden=on and bool(row["utilities_hidden"]),
+    )
+
+
+def _require_hidden_visible(db: sqlite3.Connection, library_id: int) -> None:
+    """#518: with Hidden off for the library its hidden assets do not exist
+    for anyone, so list, detail, bytes and selection all answer 404."""
+    row = db.execute("SELECT * FROM libraries WHERE id = ?", (library_id,)).fetchone()
+    if row is None or not utilities_for(row).hidden:
+        raise HTTPException(status_code=404, detail="not found")
+
+
 class LibrarySummary(BaseModel):
     id: int
     display_name: str
+    utilities: UtilitiesVisibility = UtilitiesVisibility()
     # P1.22: "Being updated" -- the library's package is missing, still
     # copying, or not valid yet; its photo routes answer 503 meanwhile.
     updating: bool = False
@@ -144,6 +172,12 @@ class MeResponse(BaseModel):
     # Whether the admin agreed to "Map & place names"; the Info panel explains
     # a missing place name with it.
     osm_consent: bool = False
+    # Set while the user has an avatar; changes with every new one so the
+    # browser re-fetches it. The picture is /api/users/{username}/avatar.
+    avatar_version: int | None = None
+    # #519: False for a passwordless account -- the UI hides Hidden and the
+    # change-password option (the server refuses both anyway).
+    has_password: bool = True
 
 
 def _updated_note(
@@ -185,6 +219,7 @@ def _library_summary(
     return LibrarySummary(
         id=row["id"],
         display_name=row["display_name"],
+        utilities=utilities_for(row),
         updating=updating,
         updating_reason=reason,
         updated_note=note,
@@ -227,8 +262,13 @@ def read_me(
         "WHERE library_assignments.user_id = ? ORDER BY libraries.display_name",
         (session["user_id"],),
     ).fetchall()
+    avatar = db.execute(
+        "SELECT avatar_version FROM users WHERE id = ?", (session["user_id"],)
+    ).fetchone()
     return MeResponse(
         username=session["username"],
+        avatar_version=avatar["avatar_version"] if avatar else None,
+        has_password=session_auth.session_has_password(db, session),
         role=session["role"],
         libraries=[_library_summary(db, row, session["user_id"]) for row in rows],
         layout_override=session["layout_override"],
@@ -271,11 +311,22 @@ class AssetListItem(BaseModel):
     width: int | None
     height: int | None
     duration: float | None
+    # The original is HEIC/HEIF, so a zip can offer "HEIC as JPEG" (#254).
+    is_heic: bool = False
 
 
 class AssetListResponse(BaseModel):
     items: list[AssetListItem]
     next_cursor: str | None
+    # Rows matching the request's filters, set on the first page only (no
+    # cursor). The oldest-first grid (#365) needs it to cut rows from the
+    # oldest photo while older pages are still unloaded.
+    total: int | None = None
+    # Landing on a date (`to`) loads the page around it, so newer photos can
+    # still be unloaded. `prev_cursor` pages toward them (`direction=newer`);
+    # `newer_total` (first page with `to` only) counts them.
+    prev_cursor: str | None = None
+    newer_total: int | None = None
 
 
 def _encode_cursor(date_created: str, asset_row_id: int) -> str:
@@ -293,6 +344,25 @@ def _decode_cursor(cursor: str) -> tuple[str, int]:
         raise HTTPException(status_code=400, detail="invalid cursor") from exc
 
 
+_HEIC_UTIS = {"public.heic", "public.heif", "public.heics", "public.heifs"}
+_HEIC_SUFFIXES = (".heic", ".heif")
+
+
+def _is_heic(row: sqlite3.Row) -> bool:
+    """By the original's UTI (what Photos recorded); rows indexed before the
+    UTI columns existed fall back to the file extension."""
+    keys = row.keys()
+    uti = (row["uti_original"] if "uti_original" in keys else None) or (
+        row["uti"] if "uti" in keys else None
+    )
+    if uti:
+        return uti.lower() in _HEIC_UTIS
+    names = [row["filename"]]
+    if "original_filename" in keys:
+        names.append(row["original_filename"])
+    return any(name and name.lower().endswith(_HEIC_SUFFIXES) for name in names)
+
+
 def _to_list_item(row: sqlite3.Row) -> AssetListItem:
     return AssetListItem(
         id=row["uuid"],
@@ -305,7 +375,29 @@ def _to_list_item(row: sqlite3.Row) -> AssetListItem:
         width=row["width"],
         height=row["height"],
         duration=row["duration"],
+        is_heic=_is_heic(row),
     )
+
+
+# Filter menu: `filter=` picks one of these, `hide=` drops kinds from any view.
+# "Not in an Album" means no user album; smart albums are not in `asset_albums`.
+_KIND_SQL = {
+    "edited": "path_edited IS NOT NULL",
+    "screenshots": "is_screenshot = 1",
+    "shared": "is_syndicated = 1",
+    "not-in-album": "NOT EXISTS (SELECT 1 FROM asset_albums aa WHERE aa.asset_id = assets.id)",
+}
+_HIDE_SQL = {
+    "screenshots": "is_screenshot = 0",
+    "shared": "is_syndicated = 0",
+}
+
+
+def _parse_hide(hide: str | None) -> frozenset[str]:
+    names = frozenset(part for part in (hide or "").split(",") if part)
+    if not names <= _HIDE_SQL.keys():
+        raise HTTPException(status_code=422, detail="unknown hide value")
+    return names
 
 
 def _list_assets(
@@ -319,7 +411,10 @@ def _list_assets(
     from_: str | None,
     to: str | None,
     favorite: bool | None = None,
+    kind: str | None = None,
+    hide: frozenset[str] = frozenset(),
     extra: tuple[str, list[object]] | None = None,
+    newer: bool = False,
 ) -> AssetListResponse:
     clauses = ["library_id = ?", "hidden = ?"]
     params: list[object] = [library_id, int(hidden)]
@@ -332,15 +427,31 @@ def _list_assets(
         clauses.append("is_video = 1")
     if favorite:
         clauses.append("favorite = 1")
+    if kind:
+        clauses.append(_KIND_SQL[kind])
+    clauses.extend(_HIDE_SQL[name] for name in sorted(hide))
     if from_:
         clauses.append(f"{_LOCAL_DAY_SQL} >= ?")
         params.append(from_)
+    newer_total: int | None = None
     if to:
+        if not cursor:
+            newer_total = db.execute(
+                f"SELECT COUNT(*) FROM assets WHERE {' AND '.join(clauses)}"
+                f" AND {_LOCAL_DAY_SQL} > ?",
+                [*params, to],
+            ).fetchone()[0]
         clauses.append(f"{_LOCAL_DAY_SQL} <= ?")
         params.append(to)
+    total: int | None = None
+    if not cursor:
+        total = db.execute(
+            f"SELECT COUNT(*) FROM assets WHERE {' AND '.join(clauses)}", params
+        ).fetchone()[0]
     if cursor:
         cursor_date, cursor_row_id = _decode_cursor(cursor)
-        clauses.append("(date_created < ? OR (date_created = ? AND id < ?))")
+        op = ">" if newer else "<"
+        clauses.append(f"(date_created {op} ? OR (date_created = ? AND id {op} ?))")
         params.extend([cursor_date, cursor_date, cursor_row_id])
 
     where = " AND ".join(clauses)
@@ -348,18 +459,39 @@ def _list_assets(
     # so only then does the response carry a `next_cursor` -- a page that
     # lands exactly on the last asset must not advertise a next page that
     # doesn't exist.
+    order = "ASC" if newer else "DESC"
     rows = db.execute(
-        f"SELECT * FROM assets WHERE {where} ORDER BY date_created DESC, id DESC LIMIT ?",
+        f"SELECT * FROM assets WHERE {where} ORDER BY date_created {order}, id {order} LIMIT ?",
         (*params, limit + 1),
     ).fetchall()
 
     has_more = len(rows) > limit
     page = rows[:limit]
+    if newer:
+        # Newer pages come nearest-first from the cursor; the response is
+        # newest first like every other page.
+        page.reverse()
+        prev_cursor = (
+            _encode_cursor(page[0]["date_created"], page[0]["id"]) if has_more else None
+        )
+        return AssetListResponse(
+            items=[_to_list_item(row) for row in page],
+            next_cursor=None,
+            prev_cursor=prev_cursor,
+        )
     next_cursor = (
         _encode_cursor(page[-1]["date_created"], page[-1]["id"]) if has_more else None
     )
     return AssetListResponse(
-        items=[_to_list_item(row) for row in page], next_cursor=next_cursor
+        items=[_to_list_item(row) for row in page],
+        next_cursor=next_cursor,
+        total=total,
+        prev_cursor=(
+            _encode_cursor(page[0]["date_created"], page[0]["id"])
+            if newer_total and page
+            else None
+        ),
+        newer_total=newer_total,
     )
 
 
@@ -374,6 +506,11 @@ def list_assets(
     from_: str | None = Query(None, alias="from"),
     to: str | None = None,
     favorite: bool | None = None,
+    filter_: Literal["edited", "screenshots", "shared", "not-in-album"] | None = Query(
+        None, alias="filter"
+    ),
+    hide: str | None = None,
+    direction: Literal["older", "newer"] = "older",
     library: sqlite3.Row = Depends(session_auth.require_library_assignment),
     db: sqlite3.Connection = Depends(session_auth.get_db),
 ) -> AssetListResponse:
@@ -404,7 +541,10 @@ def list_assets(
         from_=from_,
         to=to,
         favorite=favorite,
+        kind=filter_,
+        hide=_parse_hide(hide),
         extra=extra,
+        newer=direction == "newer" and cursor is not None,
     )
 
 
@@ -423,6 +563,7 @@ def list_hidden_assets(
     `hidden = 1` -- every other route in this module excludes it. Needs a
     recent `/api/auth/reconfirm-password` (#130); checked after the library
     guard so a foreign library still 404s."""
+    _require_hidden_visible(db, library["id"])
     session_auth.require_hidden_unlocked(session, db)
     return _list_assets(
         db,
@@ -447,15 +588,14 @@ class SummaryPeriodBucket(SummaryBucket):
     # aesthetic score, so the client can cycle a tile through a few
     # candidates instead of pinning one "best shot" (Pawel declined a
     # curated-best-shot feature; this only re-orders assets already in the
-    # bucket). Days stays plain `SummaryBucket`: it keeps cursor paging and
-    # has no tiles to feed.
+    # bucket). Days (#301) carries one key photo per day for its cards.
     key_asset_ids: list[str]
 
 
 class SummaryResponse(BaseModel):
     years: list[SummaryPeriodBucket]
     months: list[SummaryPeriodBucket]
-    days: list[SummaryBucket]
+    days: list[SummaryPeriodBucket]
 
 
 _KEY_ASSETS_PER_BUCKET = 5
@@ -473,7 +613,10 @@ def _buckets(
 
 
 def _period_buckets(
-    db: sqlite3.Connection, library_id: int, length: int
+    db: sqlite3.Connection,
+    library_id: int,
+    length: int,
+    per_bucket: int = _KEY_ASSETS_PER_BUCKET,
 ) -> list[SummaryPeriodBucket]:
     buckets = _buckets(db, library_id, length)
     # Ranked within each bucket -- favorite first, then score, then most
@@ -497,7 +640,7 @@ def _period_buckets(
         WHERE rn <= ?
         ORDER BY key, rn
         """,
-        (length, length, library_id, _KEY_ASSETS_PER_BUCKET),
+        (length, length, library_id, per_bucket),
     ).fetchall()
     key_asset_ids: dict[str, list[str]] = {}
     for row in key_rows:
@@ -520,7 +663,7 @@ def library_summary(
     return SummaryResponse(
         years=_period_buckets(db, library["id"], 4),
         months=_period_buckets(db, library["id"], 7),
-        days=_buckets(db, library["id"], 10),
+        days=_period_buckets(db, library["id"], 10, per_bucket=1),
     )
 
 
@@ -589,6 +732,7 @@ def _get_media_asset_or_404(
     after the lookup so a foreign or unknown id still 404s."""
     asset = _get_asset_or_404(db, library_id, asset_id)
     if asset["hidden"]:
+        _require_hidden_visible(db, library_id)
         session_auth.require_hidden_unlocked(session, db)
     return asset
 
@@ -614,15 +758,20 @@ def asset_detail(
     # media (#151).
     asset = _get_media_asset_or_404(db, library["id"], asset_id, session)
     response.headers.update(_media_cache_headers(asset))
-    people = [
-        row["display_name"] or row["name"]
-        for row in db.execute(
-            "SELECT people.name, people.display_name FROM asset_people "
-            "JOIN people ON people.id = asset_people.person_id WHERE asset_people.asset_id = ? "
-            "ORDER BY people.display_name, people.name",
-            (asset["id"],),
-        ).fetchall()
-    ]
+    # An unnamed face group has neither name nor display_name (NULL or ""); it
+    # has no string to list, and a None in `people: list[str]` fails response
+    # validation (HTTP 500), so it is skipped.
+    people = sorted(
+        {
+            label
+            for row in db.execute(
+                "SELECT people.name, people.display_name FROM asset_people "
+                "JOIN people ON people.id = asset_people.person_id WHERE asset_people.asset_id = ?",
+                (asset["id"],),
+            ).fetchall()
+            if (label := row["display_name"] or row["name"])
+        }
+    )
     albums = [
         row["title"]
         for row in db.execute(
@@ -694,6 +843,10 @@ class SelectionSummaryResponse(BaseModel):
     date_last: str | None
     # Sum of the recorded original file sizes (assets without one add nothing).
     total_bytes: int
+    # How many selected assets have an edited version (Photos' own edit, the
+    # same test as `has_edited` on the detail route). The Mac Download menu
+    # offers "Download Unmodified Original" only when this is above zero.
+    edited: int
     # The one saved place name every selected asset shares (Photos' own
     # record, as in the single-asset Info row), else null.
     place: str | None
@@ -721,7 +874,7 @@ def selection_summary(
         marks = ",".join("?" * len(chunk))
         rows.extend(
             db.execute(
-                "SELECT hidden, is_video, date_created, original_filesize, "
+                "SELECT hidden, is_video, date_created, original_filesize, path_edited, "
                 "COALESCE(NULLIF(place_address, ''), NULLIF(place, ''), NULLIF(place_offline, '')) AS label "
                 f"FROM assets WHERE library_id = ? AND uuid IN ({marks})",
                 (library["id"], *chunk),
@@ -730,6 +883,7 @@ def selection_summary(
     if len(rows) != len(ids):
         raise HTTPException(status_code=404, detail="not found")
     if any(row["hidden"] for row in rows):
+        _require_hidden_visible(db, library["id"])
         session_auth.require_hidden_unlocked(session, db)
         response.headers["Cache-Control"] = "private, no-store"
     dates = [row["date_created"] for row in rows if row["date_created"]]
@@ -742,6 +896,7 @@ def selection_summary(
         date_first=min(dates) if dates else None,
         date_last=max(dates) if dates else None,
         total_bytes=sum(row["original_filesize"] or 0 for row in rows),
+        edited=sum(1 for row in rows if row["path_edited"] is not None),
         place=next(iter(labels)) if len(labels) == 1 and None not in labels else None,
     )
 
@@ -812,16 +967,14 @@ def _original_not_available(library_path: str, raw_path: str | None) -> bool:
     return False
 
 
-@router.get("/api/libraries/{library_id}/thumb/{asset_id}")
-def asset_thumb(
-    asset_id: str,
-    size: Literal["grid", "grid2x", "preview"] = "grid",
-    library: sqlite3.Row = Depends(session_auth.require_library_assignment),
-    session: sqlite3.Row = Depends(session_auth.require_session),
-    db: sqlite3.Connection = Depends(session_auth.get_db),
-    cache_dir: pathlib.Path = Depends(session_auth.get_media_cache_dir),
-) -> Response:
-    asset = _get_media_asset_or_404(db, library["id"], asset_id, session)
+def render_thumb(
+    db: sqlite3.Connection,
+    cache_dir: pathlib.Path,
+    library: sqlite3.Row,
+    asset: sqlite3.Row,
+    size: str,
+) -> media.GeneratedImage:
+    """Shared by the thumb route and the avatar crop (user_avatar)."""
     edited, original, derivative = (
         asset["path_edited"],
         asset["path_original"],
@@ -868,6 +1021,20 @@ def asset_thumb(
         # exists but no backend here could decode it (an unsupported RAW
         # variant, a corrupt file, a decompression-bomb guard trip).
         raise HTTPException(status_code=415, detail=str(exc)) from exc
+    return result
+
+
+@router.get("/api/libraries/{library_id}/thumb/{asset_id}")
+def asset_thumb(
+    asset_id: str,
+    size: Literal["grid", "grid2x", "preview"] = "grid",
+    library: sqlite3.Row = Depends(session_auth.require_library_assignment),
+    session: sqlite3.Row = Depends(session_auth.require_session),
+    db: sqlite3.Connection = Depends(session_auth.get_db),
+    cache_dir: pathlib.Path = Depends(session_auth.get_media_cache_dir),
+) -> Response:
+    asset = _get_media_asset_or_404(db, library["id"], asset_id, session)
+    result = render_thumb(db, cache_dir, library, asset, size)
     return Response(
         content=result.data,
         media_type=result.content_type,
@@ -897,7 +1064,9 @@ def asset_original(
         and (
             not raw_path
             or _original_not_available(library["path"], raw_path)
-            or not _resolve_within_library(library["path"], raw_path).exists()
+            or not library_health.exists(
+                _resolve_within_library(library["path"], raw_path)
+            )
         )
     ):
         raw_path = asset["path_derivative"]
@@ -946,7 +1115,7 @@ def asset_original(
             },
         )
 
-    if not file_path.exists():
+    if not library_health.exists(file_path):
         raise HTTPException(status_code=404, detail="not found")
     media_type, _ = mimetypes.guess_type(file_path.name)
     if download:
@@ -981,7 +1150,7 @@ def asset_live_photo_video(
     if not raw_path:
         raise HTTPException(status_code=404, detail="not found")
     file_path = _resolve_within_library(library["path"], raw_path)
-    if not file_path.exists():
+    if not library_health.exists(file_path):
         raise HTTPException(status_code=404, detail="not found")
     media_type, _ = mimetypes.guess_type(file_path.name)
     return FileResponse(

@@ -1,72 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mockFetch } from "../../testHelpers";
-import { downloadAsset, downloadVersion, shareFileName, shareOrDownloadAssets } from "./download";
+import { filenameFromDisposition, pickMime, shareFileName, triggerDownload } from "./download";
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
-// P1.17 fix round: the server only writes an audit row when `/original`
-// carries `?download=1`. These downloads are the explicit actions that must
-// send it -- a plain viewer zoom never calls any of these functions.
-describe("downloadVersion", () => {
-  it("requests the original with the download marker", () => {
+describe("triggerDownload", () => {
+  it("clicks one download link", () => {
     let href = "";
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
       href = this.href;
     });
-
-    downloadVersion(1, "a1", "original");
-
-    expect(href).toContain("/api/libraries/1/original/a1");
-    expect(href).toContain("download=1");
-  });
-});
-
-describe("downloadAsset", () => {
-  it("looks up the edited flag, then downloads with the marker", async () => {
-    mockFetch(() => ({ has_edited: true }));
-    let href = "";
-    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
-      href = this.href;
-    });
-
-    await downloadAsset(1, "a1");
-
-    expect(href).toContain("version=edited");
-    expect(href).toContain("download=1");
-  });
-});
-
-describe("shareOrDownloadAssets", () => {
-  it("fetches files for the share sheet with the download marker", async () => {
-    const fetchMock = mockFetch((url) =>
-      url.includes("/assets/") ? { has_edited: false } : new Response(new Blob(["x"]), { status: 200 }),
-    );
-    vi.stubGlobal("navigator", {
-      ...navigator,
-      canShare: () => true,
-      share: vi.fn(async () => {}),
-    });
-
-    await shareOrDownloadAssets(1, [{ id: "a1", filename: "a1.jpg" }]);
-
-    const fileFetch = fetchMock.mock.calls.find((call) => String(call[0]).includes("download=1"));
-    expect(fileFetch).toBeDefined();
-  });
-
-  it("falls back to a marked download link when the Web Share API is unavailable", async () => {
-    mockFetch(() => ({ has_edited: false }));
-    vi.stubGlobal("navigator", { ...navigator, canShare: undefined, share: undefined });
-    let href = "";
-    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
-      href = this.href;
-    });
-
-    await shareOrDownloadAssets(1, [{ id: "a1", filename: "a1.jpg" }]);
-
-    expect(href).toContain("download=1");
+    triggerDownload("/api/libraries/1/original/a1?download=1");
+    expect(href).toContain("/api/libraries/1/original/a1?download=1");
   });
 });
 
@@ -86,5 +33,19 @@ describe("shareFileName", () => {
     expect(shareFileName({ id: "u", filename: "x.png" }, "image/png")).toBe("x.png");
     expect(shareFileName({ id: "u", filename: null }, "")).toBe("u");
     expect(shareFileName({ id: "u", filename: null, original_filename: "a/b\\c.mov" }, "video/quicktime")).toBe("a_b_c.mov");
+  });
+});
+
+describe("share helpers", () => {
+  it("pickMime falls back to the extension for blank/octet-stream types", () => {
+    expect(pickMime("", "a.HEIC")).toBe("image/heic");
+    expect(pickMime("application/octet-stream", "a.mov")).toBe("video/quicktime");
+    expect(pickMime("image/png; charset=x", "a.jpg")).toBe("image/png");
+  });
+
+  it("parses plain and RFC 5987 filenames", () => {
+    expect(filenameFromDisposition(null)).toBeNull();
+    expect(filenameFromDisposition('attachment; filename="a b.jpg"')).toBe("a b.jpg");
+    expect(filenameFromDisposition("attachment; filename*=UTF-8''%C3%A9.jpg")).toBe("é.jpg");
   });
 });

@@ -12,11 +12,20 @@ against an already-migrated file is a no-op.
 
 from __future__ import annotations
 
+import logging
 import os
 import pathlib
 import sqlite3
 
 from . import search_index
+
+logger = logging.getLogger(__name__)
+
+FTS5_MISSING_MESSAGE = (
+    "This Python's SQLite was built without FTS5, which Search needs "
+    "(SQLite {version}). Use a Python or SQLite build with FTS5 enabled "
+    "(the python.org, Homebrew and python:3.12 Docker builds have it)."
+)
 
 _DATA_DIR_ENV = "PHOTOS_VIEWER_DATA_DIR"
 
@@ -519,6 +528,52 @@ _MIGRATIONS: list[list[str]] = [
         """,
         "UPDATE libraries SET reindex_needed = 1 WHERE last_indexed_signature IS NOT NULL",
     ],
+    # 26 (#256): a user's own avatar. The picture is a small JPEG under the
+    # data dir (never in a library); this is its version, NULL = no avatar.
+    [
+        "ALTER TABLE users ADD COLUMN avatar_version INTEGER",
+    ],
+    # 27: "Shared with You" (Photos 7+ syndication), for the Filter menu.
+    # Filled by the indexer, so existing libraries re-index once.
+    [
+        "ALTER TABLE assets ADD COLUMN is_syndicated INTEGER NOT NULL DEFAULT 0",
+        "UPDATE libraries SET reindex_needed = 1 WHERE last_indexed_signature IS NOT NULL",
+    ],
+    # 28 (#461): Photos changing a library in place is not a replacement.
+    # `indexed_identity` is the package's and Photos.sqlite's inode at the last
+    # index; a later change with the same identity sets `in_place_since` and
+    # the last good index keeps serving. `problem_*` is the last failure's
+    # code (`library_health`) and `retry_*` its backoff.
+    [
+        "ALTER TABLE libraries ADD COLUMN indexed_identity TEXT",
+        "ALTER TABLE libraries ADD COLUMN in_place_since TEXT",
+        "ALTER TABLE libraries ADD COLUMN problem_code TEXT",
+        "ALTER TABLE libraries ADD COLUMN problem_detail TEXT",
+        "ALTER TABLE libraries ADD COLUMN problem_since TEXT",
+        "ALTER TABLE libraries ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE libraries ADD COLUMN retry_after TEXT",
+    ],
+    # 29 (#467): deleting an asset (re-index, or removing a library) runs the
+    # `ON DELETE SET NULL` on audit_log.asset_id / library_id once per row;
+    # without these indexes each one scanned the whole log.
+    [
+        "CREATE INDEX IF NOT EXISTS idx_audit_log_asset_id ON audit_log(asset_id)",
+        "CREATE INDEX IF NOT EXISTS idx_audit_log_library_id ON audit_log(library_id)",
+    ],
+    # 30 (#518): per-library Utilities visibility, all off for new and
+    # existing libraries. `utilities_enabled` is the section; the item flags
+    # only count while it is on.
+    [
+        "ALTER TABLE libraries ADD COLUMN utilities_enabled INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE libraries ADD COLUMN utilities_imports INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE libraries ADD COLUMN utilities_hidden INTEGER NOT NULL DEFAULT 0",
+    ],
+    # 31 (#519): Family login. `password_hash = ''` means "no password"
+    # (the column stays NOT NULL so no table rebuild); `show_on_profiles` is
+    # the per-user "Show on Who's watching?" switch.
+    [
+        "ALTER TABLE users ADD COLUMN show_on_profiles INTEGER NOT NULL DEFAULT 1",
+    ],
 ]
 
 
@@ -557,6 +612,12 @@ def connect(data_dir: str | pathlib.Path) -> sqlite3.Connection:
     # block for a bit instead of failing immediately with "database is
     # locked" while this connection (or migrate(), below) holds the write lock.
     conn.execute("PRAGMA busy_timeout = 5000")
+    # #466: WAL so readers never block on the indexer's large write
+    # transactions. The mode persists in the file, so this is a no-op after
+    # the first call. NORMAL is safe in WAL (no corruption; at worst the last
+    # commit is lost on power failure) and avoids an fsync per commit.
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA synchronous = NORMAL")
     migrate(conn)
     return conn
 
@@ -584,7 +645,19 @@ def migrate(conn: sqlite3.Connection) -> None:
             if version <= current:
                 continue
             for statement in statements:
-                conn.execute(statement)
+                try:
+                    conn.execute(statement)
+                except sqlite3.OperationalError as exc:
+                    # Without FTS5, migration 25 fails with a bare "no such
+                    # module"; name the real problem instead of a traceback
+                    # that reads like a corrupt database.
+                    if "no such module" in str(exc) and "fts5" in str(exc).lower():
+                        message = FTS5_MISSING_MESSAGE.format(
+                            version=sqlite3.sqlite_version
+                        )
+                        logger.error(message)
+                        raise RuntimeError(message) from exc
+                    raise
             conn.execute(f"PRAGMA user_version = {version}")
     except BaseException:
         conn.rollback()

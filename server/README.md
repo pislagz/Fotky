@@ -22,6 +22,13 @@ deploy/
 
 Filenames must not contain `token` or `credential`. The runner cannot read those paths. See `CLAUDE.md`.
 
+## Data directory
+
+`app.db` runs in SQLite WAL mode, which needs shared memory. Keep
+`PHOTOS_VIEWER_DATA_DIR` on a local disk, not a network share (SMB/NFS); on a
+NAS, bind-mount a local volume for it. The libraries themselves can stay on
+the share (they are opened read-only).
+
 ## Read-only open
 
 `libraries.py` is the only module that may receive a `.photoslibrary` path. It copies `database/Photos.sqlite` and any `-wal` and `-shm` to a temp directory, then constructs `PhotosDB(dbfile=copy, library_path=package)`. It does not repair the database. Phase 0's test fails if the package changes.
@@ -32,7 +39,9 @@ Filenames must not contain `token` or `credential`. The runner cannot read those
 
 ## Sessions
 
-Session cookies are marked `Secure` by default (`PHOTOS_VIEWER_COOKIE_SECURE=true`), so the browser refuses to send one over plain HTTP. The deployed server is expected to sit behind HTTPS: Tailscale Serve (`tailscale serve`) or a certificate from `tailscale cert`. For local plain-HTTP development only, set `PHOTOS_VIEWER_COOKIE_SECURE=false`. The flag is never inferred from the request, since a reverse proxy can make an HTTP request look like anything.
+Session cookies: `PHOTOS_VIEWER_COOKIE_SECURE` defaults to `auto`, meaning `Secure` only when the request arrived over https, so plain-http home-network logins (`http://192.168.x.x:8000`, `http://localhost:8000`) work with no override. `X-Forwarded-Proto: https` counts only from loopback or a `PHOTOS_VIEWER_TRUSTED_PROXIES` peer (uvicorn's `--forwarded-allow-ips` peers are already reflected in the request scheme); from any other peer the header is ignored. `true` or `false` force the flag.
+
+Home network: the `Origin` check also accepts an Origin whose host and port equal the request's `Host` header (scheme not compared), so no origin list is needed. Cross-site origins are rejected. Start with `uvicorn photos_viewer.main:app --host 0.0.0.0` to listen on the LAN. Direct LAN clients are locked out per real client address; `Tailscale-User-Login` and `X-Forwarded-For` from them are ignored.
 
 ## CSRF and `tailscale serve`
 
@@ -74,11 +83,19 @@ Passkeys (P3.1): the WebAuthn relying-party ID defaults to the request's host na
 
 `PHOTOS_VIEWER_TRUSTED_PROXIES` (comma-separated IPs and/or CIDRs, e.g. `172.17.0.1` or `172.18.0.0/16`) extends that same `Tailscale-User-Login`-keyed treatment to other peers this server should treat as "the known reverse proxy, not a real caller" -- a code-level safety net for the Docker case above when `--forwarded-allow-ips` isn't set to the gateway's actual address (or can't be, e.g. it varies at deploy time). Unlike `PHOTOS_VIEWER_PUBLIC_ORIGINS`, *any* invalid entry here fails startup outright, not just "every entry invalid": a typo'd address would otherwise look like it's working right up until the first burst of failed logins locks out the whole tailnet.
 
-**A trusted peer must not be reachable by anything else.** Trusting an address for `Tailscale-User-Login` means *any* request that arrives from that address is treated as "the proxy forwarding a real tailnet user," header and all. If the container's published port is also reachable from the host's own LAN (or from any process on the host), that caller can set `Tailscale-User-Login` to whatever it wants and get its own lockout bucket -- same risk as the `--forwarded-allow-ips=*` case above, and the same fix: publish the port only on `127.0.0.1` (when `tailscale serve` runs on the host and proxies to the container) or on the tailnet interface's own address, never on `0.0.0.0` or a LAN-reachable interface, so `tailscale serve` is the only route in. In compose or `docker run` terms, that is the host-address-qualified ports form, e.g. `127.0.0.1:8000:8000`, not a bare `8000:8000`.
+**A trusted peer must not be reachable by anything else.** Trusting an address for `Tailscale-User-Login` means *any* request that arrives from that address is treated as "the proxy forwarding a real tailnet user," header and all. If the container's published port is also reachable from the host's own LAN (or from any process on the host), that caller can set `Tailscale-User-Login` to whatever it wants and get its own lockout bucket -- same risk as the `--forwarded-allow-ips=*` case above, and the same fix: for a Tailscale-only setup publish the port only on `127.0.0.1` (e.g. `127.0.0.1:8000:8000`) or on the tailnet interface's own address, so `tailscale serve` is the only route in. The checked-in compose file defaults to the home-network form (`0.0.0.0:8000:8000`); in that mode every LAN client reaches the app through the forwarder and shares its one coarse per-peer ceiling, so use a bare-metal run for per-device lockout.
 
 **The per-peer ceiling applies to loopback too, not only `PHOTOS_VIEWER_TRUSTED_PROXIES`.** Failed logins are also capped in total per direct peer address (default 300, ten times the per-client limit), so rotating `Tailscale-User-Login` cannot buy unlimited tries. The trade-off is a shared lockout for everyone behind that peer. Raise the ceiling with `PHOTOS_VIEWER_MAX_FAILED_LOGINS_PER_PEER` if many users share one proxy, and recover with `--clear-ip-limits` or the admin panel's `clear_ip_limits`, below. Reasoning and edge cases: [docs/SPEC.md](../docs/SPEC.md), login rate limiting and "A trusted peer is a trust boundary".
 
 Configuring neither is the documented "it still works, just coarser" case: logins succeed, but the per-client bucket is shared across every device behind the gateway. Configuring `--forwarded-allow-ips` correctly is the complete fix (also corrects the CSRF Origin check's and the audit log's idea of the caller's address) and is the default this doc recommends; `PHOTOS_VIEWER_TRUSTED_PROXIES` is for when that isn't possible.
+
+## Library folders
+
+The admin panel (Add Library) lists every `.photoslibrary` directly inside the configured library folders; it never browses elsewhere. The folder list is stored in `app.db` and edited in the panel. `PHOTOS_VIEWER_LIBRARIES_DIR` (folders separated by `:`) only seeds it the first time the server starts.
+
+- **Mac:** set it in `.env` or the launchd plist `EnvironmentVariables`, e.g. `PHOTOS_VIEWER_LIBRARIES_DIR=/Volumes/Photos:/Volumes/Archive`, or just add the folder in the panel. The server's user needs read access to the drive (System Settings > Privacy > Full Disk Access for external or protected volumes).
+- **Docker:** the compose file mounts `${PHOTOS_LIBRARY_DIR:-./libraries}` at `/libraries:ro` and sets `PHOTOS_VIEWER_LIBRARIES_DIR` to `/libraries`. Mount further folders read-only and add them in the panel.
+- Picking a library sends the scanned path to `POST /api/admin/libraries/from-scan`, which answers 400 for a path that is not in the current scan. `POST /api/admin/libraries` (Add by Path under Advanced) still takes a typed path.
 
 ## Locked-out admin: the `admin` CLI
 

@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import type { AlbumNode } from "../../api";
 import { Icon } from "../icons";
+import SidebarLabel from "../SidebarLabel";
 import type { AlbumsState } from "./useAlbums";
 
 // P2.1: the desktop sidebar's Albums group -- the folder tree as nested
@@ -40,11 +41,13 @@ function useClosedFolders() {
 
 export default function AlbumsSidebarGroup({
   state,
+  libraryId,
   currentId,
   onOpen,
 }: {
   // Owned by the sidebar, which also needs it for Media Types (one request).
   state: AlbumsState;
+  libraryId: number;
   currentId: string | null;
   onOpen: (id: string, title: string) => void;
 }) {
@@ -61,20 +64,22 @@ export default function AlbumsSidebarGroup({
   }
   if (!albums) return <p className="sidebar__note">Loading…</p>;
   if (albums.tree.length === 0) return <p className="sidebar__note">No albums</p>;
-  return <AlbumTree nodes={albums.tree} currentId={currentId} onOpen={onOpen} />;
+  return <AlbumTree nodes={albums.tree} libraryId={libraryId} currentId={currentId} onOpen={onOpen} />;
 }
 
 function AlbumTree({
   nodes,
+  libraryId,
   currentId,
   onOpen,
 }: {
   nodes: AlbumNode[];
+  libraryId: number;
   currentId: string | null;
   onOpen: (id: string, title: string) => void;
 }) {
   const folders = useClosedFolders();
-  return <AlbumList nodes={nodes} depth={0} currentId={currentId} onOpen={onOpen} folders={folders} />;
+  return <AlbumList nodes={nodes} depth={0} libraryId={libraryId} currentId={currentId} onOpen={onOpen} folders={folders} />;
 }
 
 // Thin stroked chevron (12 px box, 1.5 stroke) on folder rows. It is a row
@@ -102,12 +107,14 @@ function Disclosure() {
 function AlbumList({
   nodes,
   depth,
+  libraryId,
   currentId,
   onOpen,
   folders,
 }: {
   nodes: AlbumNode[];
   depth: number;
+  libraryId: number;
   currentId: string | null;
   onOpen: (id: string, title: string) => void;
   folders: ReturnType<typeof useClosedFolders>;
@@ -125,11 +132,12 @@ function AlbumList({
               <summary className="sidebar__item sidebar__item--sub" style={{ paddingLeft: 8 + depth * 12 }}>
                 <Disclosure />
                 <Icon name="folder" className="sidebar__icon" />
-                {node.title}
+                <SidebarLabel text={node.title} />
               </summary>
               <AlbumList
                 nodes={node.children}
                 depth={depth + 1}
+                libraryId={libraryId}
                 currentId={currentId}
                 onOpen={onOpen}
                 folders={folders}
@@ -146,12 +154,31 @@ function AlbumList({
               onClick={() => onOpen(node.id, node.title)}
             >
               <span className="sidebar__disclosure-spacer" aria-hidden="true" />
-              <Icon name="albums" className="sidebar__icon" filled={currentId === node.id} />
-              {node.title}
+              <AlbumCover libraryId={libraryId} coverId={node.cover_id} current={currentId === node.id} />
+              <SidebarLabel text={node.title} />
             </button>
           </li>
         ),
       )}
     </ul>
+  );
+}
+
+// #470: a cover that fails to load (a video the server cannot decode, a thumb
+// gone missing) left an empty 18 px box filled with the placeholder colour,
+// near-black in dark mode. Show the album icon instead.
+function AlbumCover({ libraryId, coverId, current }: { libraryId: number; coverId: string | null; current: boolean }) {
+  const [failed, setFailed] = useState(false);
+  if (!coverId || failed) return <Icon name="albums" className="sidebar__icon" filled={current} />;
+  return (
+    <img
+      className="sidebar__cover"
+      src={`/api/libraries/${libraryId}/thumb/${encodeURIComponent(coverId)}?size=grid`}
+      alt=""
+      loading="lazy"
+      width={18}
+      height={18}
+      onError={() => setFailed(true)}
+    />
   );
 }

@@ -52,6 +52,9 @@ export type Role = "admin" | "user";
 export interface LibrarySummary {
   id: number;
   display_name: string;
+  // #518: which Utilities items the admin shows for this library (server
+  // already ANDs the items with the section switch). Absent = all off.
+  utilities?: { enabled: boolean; imports: boolean; hidden: boolean };
   // P1.22: the package is missing, still copying, or not valid yet.
   updating?: boolean;
   updating_reason?: string | null;
@@ -78,6 +81,30 @@ export interface MeResponse {
   layout_override: "desktop" | "mobile" | null;
   // The admin agreed to "Map & place names" (OpenStreetMap data, GeoNames).
   osm_consent?: boolean;
+  // #256: set while the user has an avatar; changes with every new one.
+  avatar_version?: number | null;
+  // #519: false for a passwordless account (no Hidden, no password change).
+  has_password?: boolean;
+}
+
+export function avatarUrl(username: string, version: number): string {
+  return `/api/users/${encodeURIComponent(username)}/avatar?v=${version}`;
+}
+
+// The crop is the square the user framed, as fractions of the preview image.
+export interface AvatarCrop {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export function setAvatar(libraryId: number, assetId: string, crop: AvatarCrop): Promise<{ avatar_version: number }> {
+  return mutate("PUT", "/api/me/avatar", { library_id: libraryId, asset_id: assetId, ...crop });
+}
+
+export function removeAvatar(): Promise<void> {
+  return mutate("DELETE", "/api/me/avatar");
 }
 
 export interface AuthUserResponse {
@@ -89,8 +116,12 @@ export function getMe(): Promise<MeResponse> {
   return request<MeResponse>("/api/me");
 }
 
+export type KeepSignedInMode = "default_on" | "default_off" | "disabled";
+
 export interface SetupStatusResponse {
   needs_setup: boolean;
+  // Admin setting: is "Keep me signed in" ticked by default, unticked, or not offered.
+  keep_signed_in?: KeepSignedInMode;
 }
 
 // Lets the shell show "Create admin account" instead of "Sign in" before
@@ -126,6 +157,38 @@ export function login(
   });
 }
 
+// #519 Family login: the public "Who's watching?" list. 404 while Family login is off.
+export interface Profile {
+  id: number;
+  display_name: string;
+  avatar_url: string | null;
+}
+
+export async function getProfiles(): Promise<Profile[] | null> {
+  try {
+    return (await request<{ profiles: Profile[] }>("/api/auth/profiles")).profiles;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+// An empty password is the first try: 401 `password_required` means ask for
+// one, 403 `passwordless_network` means this profile cannot sign in from here.
+export function profileLogin(
+  userId: number,
+  password: string,
+  rememberMe = false,
+  client: "desktop" | "pwa" = "desktop",
+): Promise<AuthUserResponse> {
+  return mutate<AuthUserResponse>("POST", "/api/auth/profile-login", {
+    user_id: userId,
+    password,
+    remember_me: rememberMe,
+    client,
+  });
+}
+
 // #130: re-ask for the signed-in user's own password before Hidden opens.
 // 401 wrong password, 429 locked out. Does not touch the session cookie.
 export function reconfirmPassword(password: string): Promise<void> {
@@ -153,10 +216,6 @@ export function logout(): Promise<void> {
 
 // The server is the source of truth for this choice; localStorage
 // (`useLayout.ts`) is only a fast default while `/api/me` loads.
-export function setLayoutOverride(value: "desktop" | "mobile" | null): Promise<void> {
-  return mutate<void>("PUT", "/api/me/layout-override", { layout_override: value });
-}
-
 export interface AssetListItem {
   id: string;
   filename: string | null;
@@ -168,11 +227,19 @@ export interface AssetListItem {
   width: number | null;
   height: number | null;
   duration: number | null;
+  // #254: the original is HEIC/HEIF. Absent from older servers.
+  is_heic?: boolean;
 }
 
 export interface AssetListResponse {
   items: AssetListItem[];
   next_cursor: string | null;
+  // First page only: the number of photos matching the request (#365).
+  total?: number | null;
+  // Anchored first page (`to`): the cursor toward newer photos, and how many
+  // there are. Absent when nothing newer is left.
+  prev_cursor?: string | null;
+  newer_total?: number | null;
 }
 
 // Apple Photos' Hidden album (P1.13): the only list a hidden asset appears
@@ -192,7 +259,17 @@ export function getHidden(libraryId: number, cursor: string | null = null, limit
 // that month instead of from the top of the whole library.
 // `filter` (#132, desktop Filter By) maps onto the server's `type` and
 // `favorite` query params; "all" sends neither.
-export type AssetFilter = "all" | "favorites" | "photos" | "videos";
+export type AssetFilter =
+  | "all"
+  | "favorites"
+  | "edited"
+  | "photos"
+  | "videos"
+  | "screenshots"
+  | "shared"
+  | "not-in-album";
+// Kinds the "Show" toggles can hide from any view (`?hide=`).
+export type AssetHide = "screenshots" | "shared";
 
 export const PERSON_PREFIX = "person:";
 // P2.3: `place:<west,south,east,north>` selects the photos inside a map
@@ -208,8 +285,11 @@ export function getAssets(
   to: string | null = null,
   filter: AssetFilter = "all",
   album: string | null = null,
+  hide: readonly AssetHide[] = [],
+  direction: "older" | "newer" = "older",
 ): Promise<AssetListResponse> {
   const params = new URLSearchParams({ limit: String(limit) });
+  if (direction === "newer") params.set("direction", "newer");
   if (album?.startsWith(SEARCH_PREFIX)) {
     params.set("q", album.slice(SEARCH_PREFIX.length));
     if (cursor) params.set("cursor", cursor);
@@ -225,6 +305,8 @@ export function getAssets(
   if (filter === "favorites") params.set("favorite", "true");
   else if (filter === "photos") params.set("type", "photo");
   else if (filter === "videos") params.set("type", "video");
+  else if (filter !== "all") params.set("filter", filter);
+  if (hide.length > 0) params.set("hide", hide.join(","));
   return request<AssetListResponse>(`/api/libraries/${libraryId}/assets?${params.toString()}`);
 }
 
@@ -277,6 +359,8 @@ export interface Person {
   label: string;
   count: number;
   cover: FaceCrop | null;
+  // Optional: the server does not send it yet. When it does, the face wears a heart.
+  favorite?: boolean;
 }
 
 export function getPeople(libraryId: number): Promise<{ people: Person[] }> {
@@ -295,7 +379,7 @@ export interface SummaryPeriodBucket extends SummaryBucket {
 export interface SummaryResponse {
   years: SummaryPeriodBucket[];
   months: SummaryPeriodBucket[];
-  days: SummaryBucket[];
+  days: SummaryPeriodBucket[];
 }
 
 // #91: the mobile Years/Months tiles -- counts and a few key-photo
@@ -363,6 +447,8 @@ export interface SelectionSummary {
   date_first: string | null;
   date_last: string | null;
   total_bytes: number;
+  // How many of them have an edited version.
+  edited: number;
   place: string | null;
 }
 

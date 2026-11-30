@@ -433,7 +433,61 @@ def test_library_status_reports_size_and_no_warnings_for_a_healthy_library(tmp_p
         assert body["people_count"] == 1
         assert body["last_indexed_at"] is not None
         assert body["prewarm_progress"] is None
+        assert body["index_progress"] is None
         assert body["warnings"] == []
+    finally:
+        conn.close()
+
+
+def test_an_index_walk_reports_progress_and_clears_it_when_done(tmp_path, monkeypatch):
+    """#252: walked / total while the walk runs, nothing once it ends."""
+    conn, client = _admin_client(tmp_path)
+    try:
+        package_path = build_fixture_library(tmp_path)
+        added = client.post(
+            "/api/admin/libraries", json={"path": str(package_path)}
+        ).json()
+        seen: list[tuple[int, int]] = []
+        real_set = indexer._set_progress
+        monkeypatch.setattr(indexer, "PROGRESS_EVERY", 1)
+
+        def record(library_id, walked, total):
+            real_set(library_id, walked, total)
+            seen.append(indexer.index_progress(library_id))
+
+        monkeypatch.setattr(indexer, "_set_progress", record)
+        indexer.index_library(conn, added["id"], package_path, force=True)
+
+        total = conn.execute(
+            "SELECT COUNT(*) FROM assets WHERE library_id = ?", (added["id"],)
+        ).fetchone()[0]
+        assert seen[0] == (0, total)
+        assert seen[-1] == (total, total)
+        assert indexer.index_progress(added["id"]) is None
+    finally:
+        conn.close()
+
+
+def test_library_status_shows_index_progress_only_while_indexing(tmp_path):
+    conn, client = _admin_client(tmp_path)
+    try:
+        package_path = build_fixture_library(tmp_path)
+        added = client.post(
+            "/api/admin/libraries", json={"path": str(package_path)}
+        ).json()
+        indexer._set_progress(added["id"], 40, 120)
+        try:
+            idle = client.get(f"/api/admin/libraries/{added['id']}/status").json()
+            assert idle["index_progress"] is None
+            conn.execute(
+                "UPDATE libraries SET index_state = 'indexing' WHERE id = ?",
+                (added["id"],),
+            )
+            conn.commit()
+            body = client.get(f"/api/admin/libraries/{added['id']}/status").json()
+            assert body["index_progress"] == {"done": 40, "total": 120}
+        finally:
+            indexer._clear_progress(added["id"])
     finally:
         conn.close()
 
@@ -540,11 +594,12 @@ def test_library_status_does_not_write_into_a_closed_librarys_package(tmp_path):
 def test_library_status_warns_when_the_drive_is_unmounted(tmp_path):
     conn, client = _admin_client(tmp_path)
     try:
-        package_path = build_fixture_library(tmp_path)
+        volume = tmp_path / "Volumes" / "Photos"
+        package_path = build_fixture_library(volume)
         added = client.post(
             "/api/admin/libraries", json={"path": str(package_path)}
         ).json()
-        shutil.rmtree(package_path)
+        shutil.rmtree(volume)
 
         response = client.get(f"/api/admin/libraries/{added['id']}/status")
 
@@ -552,6 +607,24 @@ def test_library_status_warns_when_the_drive_is_unmounted(tmp_path):
         body = response.json()
         assert body["total_size_bytes"] is None
         assert [w["code"] for w in body["warnings"]] == ["drive_not_mounted"]
+    finally:
+        conn.close()
+
+
+def test_library_status_tells_a_moved_library_from_an_unmounted_drive(tmp_path):
+    # #461: the drive (the package's folder) is still there.
+    conn, client = _admin_client(tmp_path)
+    try:
+        package_path = build_fixture_library(tmp_path)
+        added = client.post(
+            "/api/admin/libraries", json={"path": str(package_path)}
+        ).json()
+        shutil.rmtree(package_path)
+
+        body = client.get(f"/api/admin/libraries/{added['id']}/status").json()
+
+        assert body["total_size_bytes"] is None
+        assert [w["code"] for w in body["warnings"]] == ["library_missing"]
     finally:
         conn.close()
 
@@ -729,9 +802,12 @@ def test_library_status_triggers_a_background_reindex_when_the_wal_file_changed(
             wal_conn.close()
 
         # P1.22: the status poll only notices the change (pending); the
-        # checker applies it after the fingerprint holds still.
+        # checker applies it after the fingerprint holds still. #461: a WAL
+        # write to the same files is Photos at work, not a new copy, so users
+        # keep the last index meanwhile.
         assert response.status_code == 200
-        assert response.json()["updating"] is True
+        assert response.json()["updating"] is False
+        assert [w["code"] for w in response.json()["warnings"]] == ["photos_busy"]
         # The new row's file has to exist or the readiness sample rejects it.
         originals = next(package_path.joinpath("originals").rglob("*.HEIC"))
         (package_path / "originals" / "0").mkdir(exist_ok=True)
@@ -849,6 +925,24 @@ def test_reindex_an_unmounted_library_is_400(tmp_path):
             "/api/admin/libraries", json={"path": str(package_path)}
         ).json()
         shutil.rmtree(package_path)
+
+        response = client.post(f"/api/admin/libraries/{added['id']}/reindex", json={})
+
+        assert response.status_code == 400
+        assert "isn't where it used to be" in response.json()["detail"]
+    finally:
+        conn.close()
+
+
+def test_reindex_on_an_unmounted_drive_says_mounted(tmp_path):
+    conn, client = _admin_client(tmp_path)
+    try:
+        volume = tmp_path / "Volumes" / "Photos"
+        package_path = build_fixture_library(volume)
+        added = client.post(
+            "/api/admin/libraries", json={"path": str(package_path)}
+        ).json()
+        shutil.rmtree(volume)
 
         response = client.post(f"/api/admin/libraries/{added['id']}/reindex", json={})
 
@@ -1078,6 +1172,42 @@ def test_interrupted_index_is_requeued_and_error_cleared(tmp_path):
             row["index_state"] == "idle"
             and row["index_error"] is None
             and row["reindex_needed"] == 0
+        )
+    finally:
+        conn.close()
+
+
+def test_utilities_default_off_and_admin_can_change_them_with_audit(tmp_path):
+    conn, client = _admin_client(tmp_path)
+    try:
+        package_path = build_fixture_library(tmp_path)
+        added = client.post(
+            "/api/admin/libraries", json={"path": str(package_path)}
+        ).json()
+        off = {"enabled": False, "imports": False, "hidden": False}
+        assert added["utilities"] == off
+
+        response = client.put(
+            f"/api/admin/libraries/{added['id']}/utilities",
+            json={"enabled": True, "hidden": True},
+        )
+
+        assert response.status_code == 200
+        assert response.json()["utilities"] == {
+            "enabled": True,
+            "imports": False,
+            "hidden": True,
+        }
+        assert client.get("/api/admin/libraries").json()[0]["utilities"]["hidden"]
+        row = conn.execute(
+            "SELECT actor, detail FROM audit_log WHERE action = 'library.utilities'"
+        ).fetchone()
+        assert row is not None and "hidden=1" in row["detail"]
+        assert (
+            client.put(
+                "/api/admin/libraries/999/utilities", json={"enabled": True}
+            ).status_code
+            == 404
         )
     finally:
         conn.close()
