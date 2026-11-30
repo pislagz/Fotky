@@ -2,9 +2,11 @@ import { type CSSProperties, type TouchEvent, useCallback, useEffect, useRef, us
 import type { AssetListItem } from "../../api";
 import { assetAlt } from "../assetAlt";
 import { Icon } from "../icons";
-import { downloadVersion, shareOrDownloadAssets } from "./download";
+import TransferHud from "../export/TransferHud";
+import { useExport } from "../export/useExport";
 import { Filmstrip } from "./Filmstrip";
 import MiniMap from "../map/MiniMap";
+import { useOutsidePress } from "../useOutsidePress";
 import { InfoRows, OriginalMissingNote, OriginalOutsideNote } from "./InfoRows";
 import { useAssetDetailState } from "./useAssetDetail";
 import { useViewerMedia } from "./useViewerMedia";
@@ -92,6 +94,7 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
     if (video && Number.isFinite(video.duration)) video.currentTime = fraction * video.duration;
   }, []);
 
+  const exportFlow = useExport(libraryId);
   const [infoOpen, setInfoOpen] = useState(false);
   // Playing video hides the chrome after 2.5 s; pause (or a tap) brings it back.
   const [videoRunning, setVideoRunning] = useState(false);
@@ -105,6 +108,8 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
   const [animating, setAnimating] = useState(false);
   const scale = view.scale;
   const sheetRef = useRef<HTMLDivElement | null>(null);
+  const infoButtonRef = useRef<HTMLButtonElement | null>(null);
+  useOutsidePress(infoOpen, [sheetRef, infoButtonRef], () => setInfoOpen(false));
   // D59: the library behind is inert while the Viewer is open; focus goes back
   // to the thumbnail it was opened from.
   const openedFromId = useRef(item?.id);
@@ -408,12 +413,7 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
 
   function handleShare() {
     if (detail?.original_outside_library) return;
-    void shareOrDownloadAssets(libraryId, [{ id: item.id, filename: item.filename, original_filename: item.original_filename }]);
-  }
-
-  function handleDownloadOriginal() {
-    if (detail?.original_outside_library) return;
-    downloadVersion(libraryId, item.id, "original");
+    void exportFlow.share([item]);
   }
 
   if (!item) return null;
@@ -601,19 +601,9 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
           ) : (
             <span className="mobile-viewer__slot" aria-hidden />
           )}
-          {detail?.has_edited ? (
-            <button
-              type="button"
-              className="mobile-library__glass-button mobile-viewer__bar-button"
-              onClick={handleDownloadOriginal}
-              aria-label="Download Original"
-            >
-              <Icon name="download" size={20} />
-            </button>
-          ) : (
-            <span className="mobile-viewer__slot" aria-hidden />
-          )}
+          <span className="mobile-viewer__slot" aria-hidden />
           <button
+            ref={infoButtonRef}
             type="button"
             className="mobile-library__glass-button mobile-viewer__bar-button"
             aria-pressed={infoOpen}
@@ -641,6 +631,7 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
           )}
         </div>
       )}
+      <TransferHud flow={exportFlow} layout="phone" />
     </div>
   );
 }
