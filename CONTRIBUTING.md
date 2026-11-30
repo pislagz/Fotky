@@ -42,14 +42,8 @@ CI runs the server tests on Linux and macOS and the web checks on Linux. It must
 
 Keep them small and focused, describe what changed and why, and include screenshots for UI changes (synthetic demo photos only).
 
-## License and sign-off (DCO)
+## License
 
-This project is licensed under the [AGPL-3.0](LICENSE). By contributing, you agree that your contribution is licensed under the same terms.
+This project is licensed under the [AGPL-3.0](LICENSE). By opening a pull request, you agree that your contribution is licensed under AGPL-3.0 and that you have the right to submit it.
 
-Every commit must be signed off under the [Developer Certificate of Origin 1.1](https://developercertificate.org/). The sign-off certifies that you wrote the change or otherwise have the right to submit it under the project's license. Add it with `git commit -s`, which appends a line like:
-
-```
-Signed-off-by: Your Name <you@example.com>
-```
-
-Use your real name. Pull requests with unsigned commits cannot be merged.
+Signing off your commits (`git commit -s`, [Developer Certificate of Origin](https://developercertificate.org/)) is welcome but not required.
