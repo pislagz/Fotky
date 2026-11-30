@@ -71,6 +71,7 @@
   --radius-1-5: 1.5px;
   --radius-2: 2px;
   --radius-3: 3px;
+  --radius-tooltip: 5px; /* #470 macOS tooltip */
   --radius-22: 22px;
   --radius-24: 24px;
   --radius-26: 26px;
@@ -100,6 +101,11 @@
   --dur-tint: 150ms; /* tab-bar icon tint, hover badges */
   --ease-tint: ease-out;
   --dur-press: 120ms; /* pressed-state dip */
+  --dur-hud: 220ms; /* #507 transfer HUD in */
+  --dur-hud-scrim: 180ms;
+  --dur-ring: 200ms; /* progress ring arc */
+  --dur-ring-spin: 1s; /* unknown-length ring */
+  --dur-ring-spin-slow: 3s;
   --ease-press: ease;
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1); /* tab icon settle */
   --shift-menu: 4px; /* menu enters this far above its resting place */
@@ -119,6 +125,7 @@
   --blur-bar: blur(20px);
   --blur-bar-vivid: blur(20px) saturate(1.8);
   --blur-thick: blur(24px);
+  --blur-hud: blur(40px) saturate(1.8); /* #507 iOS system HUD */
   --blur-glass: blur(30px) saturate(1.8);
 
   /* Measured desktop metrics: sidebar row, toolbar button, search field. */
@@ -224,6 +231,9 @@
   --material-toolbar: #f6f5f5;
   --color-toolbar-separator: rgba(0, 0, 0, 0.16);
   --material-popover: rgba(255, 255, 255, 0.95);
+  /* #470: macOS tooltip, light gray with a hairline edge. */
+  --material-tooltip: rgba(240, 240, 240, 0.98);
+  --shadow-tooltip: 0 0 0 0.5px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.16);
   --glass-menu: rgba(250, 250, 252, 0.84); /* iPhone Library menu (#352) */
   --material-pill: rgba(255, 255, 255, 0.75);
   --material-pill-selected: #fff;
@@ -295,6 +305,15 @@
   /* Shared motion timing for hover / fade-in transitions. */
   --motion-duration: 150ms;
   --motion-ease: ease;
+
+  /* #507 transfer HUD: the iOS system HUD material and its rows. */
+  --hud-scrim: rgba(0, 0, 0, 0.12);
+  --hud-material: rgba(246, 246, 246, 0.74);
+  --hud-material-solid: #f6f6f6;
+  --hud-shadow: 0 10px 40px rgba(0, 0, 0, 0.18);
+  --hud-row-pressed: rgba(60, 60, 67, 0.12);
+  --hud-ring-track: rgba(60, 60, 67, 0.18);
+  --shadow-push-button: 0 0.5px 1px rgba(0, 0, 0, 0.18), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -310,6 +329,13 @@
     --title-ink-top-secondary: var(--color-white);
     --title-scrim-floor: 0.45;
     --color-label: #f5f5f7;
+    --hud-scrim: rgba(0, 0, 0, 0.25);
+    --hud-material: rgba(44, 44, 46, 0.72);
+    --hud-material-solid: #2c2c2e;
+    --hud-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+    --hud-row-pressed: rgba(235, 235, 245, 0.12);
+    --hud-ring-track: rgba(235, 235, 245, 0.25);
+    --shadow-push-button: 0 0.5px 1px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(255, 255, 255, 0.1);
     --color-label-secondary: #98989f;
     --color-label-tertiary: #8e8e93;
     --color-label-tab: rgba(255, 255, 255, 0.5);
@@ -356,6 +382,8 @@
     --material-toolbar: #3e3b3c;
     --color-toolbar-separator: #000;
     --material-popover: rgba(44, 44, 46, 0.95);
+    --material-tooltip: rgba(43, 43, 45, 0.98);
+    --shadow-tooltip: 0 0 0 0.5px rgba(255, 255, 255, 0.16), 0 0 0 1px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.4);
     --glass-menu: rgba(44, 44, 46, 0.8);
     --material-pill: rgba(60, 60, 67, 0.72);
     --material-pill-selected: rgba(255, 255, 255, 0.95);

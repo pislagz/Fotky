@@ -2,7 +2,11 @@ import { type CSSProperties, type MouseEvent, useCallback, useEffect, useRef, us
 import type { AssetListItem } from "../../api";
 import { assetAlt } from "../assetAlt";
 import { Icon } from "../icons";
-import { copyAssetLink, downloadVersion } from "./download";
+import { copyAssetLink } from "./download";
+import DownloadMenu from "../export/DownloadMenu";
+import ProgressRing from "../export/ProgressRing";
+import TransferHud from "../export/TransferHud";
+import { useDesktopTransfer } from "../export/useDesktopTransfer";
 import MiniMap from "../map/MiniMap";
 import { InfoRows, OriginalMissingNote, OriginalOutsideNote } from "./InfoRows";
 import { useAssetDetailState } from "./useAssetDetail";
@@ -15,6 +19,7 @@ import { useZoomTransition } from "./useZoomTransition";
 import { gridThumbUrl, previewThumbUrl } from "./mediaUrls";
 import { ViewerStill } from "./ViewerStill";
 import * as g from "./gestures";
+import { listenTrackpadPinch, PINCH_SMOOTH_MS } from "../trackpadPinch";
 import { buildInfoRows, formatShortPlaceName } from "./viewerInfo";
 import { type ViewerTitle, formatDesktopTitle } from "./viewerTitle";
 import { useChromeVisibility } from "./useChromeVisibility";
@@ -192,24 +197,48 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
     setView((value) => g.toggleZoom(value, { x: event.clientX - centre.x, y: event.clientY - centre.y }, fit, box));
   }
 
-  // Trackpad pinch arrives as ctrl+wheel. Added natively (not onWheel)
-  // because React's wheel listener is passive and cannot stop the browser
-  // zooming the whole page.
+  // #457/#475: trackpad pinch (ctrl+wheel, or Safari gesture events) zooms
+  // about the pointer. Each event moves a target scale in proportion to the
+  // fingers; the picture eases toward it every frame (time constant
+  // PINCH_SMOOTH_MS), so it tracks the pinch instead of jumping per event.
+  // Added natively (not onWheel) because React's wheel listener is passive and
+  // cannot stop the browser zooming the whole page.
+  const pinchRef = useRef<{ target: number; focal: g.Point; raf: number | null; last: number }>({
+    target: 1,
+    focal: { x: 0, y: 0 },
+    raf: null,
+    last: 0,
+  });
+  useEffect(() => () => {
+    if (pinchRef.current.raf !== null) cancelAnimationFrame(pinchRef.current.raf);
+  }, []);
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
-    function onWheel(event: WheelEvent) {
-      if (!event.ctrlKey) return;
-      event.preventDefault();
-      const { box, centre, fit } = geometry();
+    const pinch = pinchRef.current;
+    const frame = (now: number) => {
+      const { box, fit } = geometry();
       const current = viewRef.current;
-      const focal = { x: event.clientX - centre.x, y: event.clientY - centre.y };
-      setAnimating(false);
-      const next = g.zoomView(current, g.wheelScale(current.scale, event.deltaY), focal, fit, box);
+      const dt = Math.min(64, now - pinch.last);
+      pinch.last = now;
+      const gap = Math.log(pinch.target / current.scale);
+      const done = Math.abs(gap) < 0.002;
+      const scale = done ? pinch.target : current.scale * Math.exp(gap * (1 - Math.exp(-dt / PINCH_SMOOTH_MS)));
+      const next = g.zoomView(current, scale, pinch.focal, fit, box);
       setView(next.scale <= g.ZOOM_MIN ? g.FIT : next);
-    }
-    stage.addEventListener("wheel", onWheel, { passive: false });
-    return () => stage.removeEventListener("wheel", onWheel);
+      pinch.raf = done ? null : requestAnimationFrame(frame);
+    };
+    return listenTrackpadPinch(stage, ({ factor, clientX, clientY }) => {
+      const { centre } = geometry();
+      pinch.focal = { x: clientX - centre.x, y: clientY - centre.y };
+      setAnimating(false);
+      if (pinch.raf === null) {
+        pinch.target = viewRef.current.scale;
+        pinch.last = performance.now();
+        pinch.raf = requestAnimationFrame(frame);
+      }
+      pinch.target = g.clampZoom(pinch.target * factor);
+    });
   });
 
   // #267: the drag follows the mouse on the window, so leaving the stage
@@ -271,14 +300,12 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
     endDragRef.current = end;
   }
 
-  function handleDownload() {
-    if (detail?.original_outside_library) return;
-    downloadVersion(libraryId, item.id, detail?.has_edited ? "edited" : "original");
-  }
+  const transfer = useDesktopTransfer(libraryId);
+  const outside = detail?.original_outside_library;
 
-  function handleDownloadOriginal() {
-    if (detail?.original_outside_library) return;
-    downloadVersion(libraryId, item.id, "original");
+  function handleDownload(unmodified = false) {
+    if (outside) return;
+    transfer.download([item], unmodified ? { unmodified } : { version: detail?.has_edited ? "edited" : "original" });
   }
 
   function handleCopyLink() {
@@ -357,14 +384,25 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
             <button type="button" className="toolbar-button" onClick={handleCopyLink} aria-label="Copy Link">
               <Icon name="link" size={16} />
             </button>
-            <button type="button" className="toolbar-button" onClick={handleDownload} aria-label="Download">
-              <Icon name="download" size={16} />
-            </button>
-            {detail?.has_edited && (
-              <button type="button" className="toolbar-button" onClick={handleDownloadOriginal} aria-label="Download Original">
-                <Icon name="download" size={16} />
+            {transfer.caps.share && (
+              <button
+                type="button"
+                className="toolbar-button"
+                onClick={() => void transfer.share([item])}
+                disabled={!!outside || transfer.flow.state.phase !== "idle"}
+                aria-label="Share"
+              >
+                {transfer.shareBusy ? <ProgressRing fraction={null} className="zip-ring" label="Share progress" /> : <Icon name="share" size={16} />}
               </button>
             )}
+            <DownloadMenu
+              disabled={!!outside || transfer.flow.state.phase !== "idle"}
+              hasEdited={!!detail?.has_edited}
+              ring={transfer.downloadBusy ? <ProgressRing fraction={transfer.flowFraction} className="zip-ring" label="Download progress" /> : undefined}
+              onDownload={() => handleDownload()}
+              onDownloadUnmodified={() => handleDownload(true)}
+              onExportToFolder={transfer.caps.folder ? () => void transfer.exportToFolder([item]) : undefined}
+            />
             {detail?.has_edited && (
               <button
                 type="button"
@@ -478,6 +516,7 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
           )}
         </div>
       )}
+      <TransferHud flow={transfer.flow} layout="desktop" />
     </div>
   );
 }

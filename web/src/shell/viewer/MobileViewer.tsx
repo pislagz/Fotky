@@ -2,10 +2,13 @@ import { type CSSProperties, type TouchEvent, useCallback, useEffect, useRef, us
 import type { AssetListItem } from "../../api";
 import { assetAlt } from "../assetAlt";
 import { Icon, type IconName } from "../icons";
-import { canCopyImage, copyAssetImage, copyAssetLink, downloadSingleAsset, downloadVersion, shareOrDownloadAssets } from "./download";
+import TransferHud from "../export/TransferHud";
+import { useExport } from "../export/useExport";
+import { canCopyImage, copyAssetImage, copyAssetLink } from "./download";
 import { useViewerActions } from "./ViewerActionsContext";
 import { Filmstrip } from "./Filmstrip";
 import MiniMap from "../map/MiniMap";
+import { useOutsidePress } from "../useOutsidePress";
 import { InfoRows, OriginalMissingNote, OriginalOutsideNote } from "./InfoRows";
 import { useAssetDetailState } from "./useAssetDetail";
 import { useViewerMedia } from "./useViewerMedia";
@@ -34,7 +37,6 @@ export interface ViewerProps {
   // #514: opened from an album, search, person or place rather than All Photos.
   fromOtherView?: boolean;
   // #514: the library's "HEIC as JPEG" choice, applied to the menu's Download.
-  downloadAsJpeg?: boolean;
 }
 
 const LONG_PRESS_MS = 450;
@@ -93,7 +95,7 @@ interface Gesture {
 // `items` is that view's own array, so a hidden asset from Library (P1.13)
 // can never appear here), swipe down to dismiss, pinch/double-tap zoom,
 // bottom filmstrip, and an info sheet instead of a permanent panel.
-export default function MobileViewer({ libraryId, items, index, onIndexChange, onClose: onCloseNow, revealItem, fromOtherView, downloadAsJpeg }: ViewerProps) {
+export default function MobileViewer({ libraryId, items, index, onIndexChange, onClose: onCloseNow, revealItem, fromOtherView }: ViewerProps) {
   const actions = useViewerActions();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -114,6 +116,7 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
     if (video && Number.isFinite(video.duration)) video.currentTime = fraction * video.duration;
   }, []);
 
+  const exportFlow = useExport(libraryId);
   const [infoOpen, setInfoOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
@@ -129,6 +132,8 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
   const [animating, setAnimating] = useState(false);
   const scale = view.scale;
   const sheetRef = useRef<HTMLDivElement | null>(null);
+  const infoButtonRef = useRef<HTMLButtonElement | null>(null);
+  useOutsidePress(infoOpen, [sheetRef, infoButtonRef], () => setInfoOpen(false));
   // D59: the library behind is inert while the Viewer is open; focus goes back
   // to the thumbnail it was opened from.
   const openedFromId = useRef(item?.id);
@@ -437,12 +442,7 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
 
   function handleShare() {
     if (detail?.original_outside_library) return;
-    void shareOrDownloadAssets(libraryId, [{ id: item.id, filename: item.filename, original_filename: item.original_filename }]);
-  }
-
-  function handleDownloadOriginal() {
-    if (detail?.original_outside_library) return;
-    downloadVersion(libraryId, item.id, "original");
+    void exportFlow.share([item]);
   }
 
   if (!item) return null;
@@ -462,7 +462,7 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
     moreRows.push({
       label: "Download",
       icon: "download",
-      run: () => void downloadSingleAsset(libraryId, item.id, { asJpeg: !!downloadAsJpeg && !item.is_video }),
+      run: () => void exportFlow.share([item]),
     });
   }
   if (fromOtherView && actions.showInLibrary) {
@@ -711,19 +711,9 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
           ) : (
             <span className="mobile-viewer__slot" aria-hidden />
           )}
-          {detail?.has_edited ? (
-            <button
-              type="button"
-              className="mobile-library__glass-button mobile-viewer__bar-button"
-              onClick={handleDownloadOriginal}
-              aria-label="Download Original"
-            >
-              <Icon name="download" size={20} />
-            </button>
-          ) : (
-            <span className="mobile-viewer__slot" aria-hidden />
-          )}
+          <span className="mobile-viewer__slot" aria-hidden />
           <button
+            ref={infoButtonRef}
             type="button"
             className="mobile-library__glass-button mobile-viewer__bar-button"
             aria-pressed={infoOpen}
@@ -751,6 +741,7 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
           )}
         </div>
       )}
+      <TransferHud flow={exportFlow} layout="phone" />
     </div>
   );
 }
