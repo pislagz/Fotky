@@ -479,7 +479,8 @@ describe("MobileViewer", () => {
     fireEvent.click(screen.getByLabelText("Info"));
 
     const sheet = await screen.findByTestId("viewer-info-sheet");
-    expect(sheet).toHaveTextContent("iPhone 15 Pro");
+    // The sheet opens before the detail fetch resolves; wait for its content.
+    await waitFor(() => expect(sheet).toHaveTextContent("iPhone 15 Pro"));
     expect(sheet).toHaveTextContent("Alex");
     expect(sheet).toHaveTextContent("Trip");
     expect(sheet).toHaveTextContent("San Francisco, CA");
