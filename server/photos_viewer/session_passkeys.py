@@ -5,7 +5,7 @@ typed) and ends in `session_auth.start_session`, the same code path as the
 password login, so cookie flags and lifetimes are identical. Challenges live
 in `app.db`, single-use and short-lived. Attestation is always `none`: the
 server never fetches FIDO metadata or anything else, so it makes no outbound
-requests (CLAUDE.md).
+requests (docs/SPEC.md).
 
 Relying party: `PHOTOS_VIEWER_WEBAUTHN_RP_ID` and
 `PHOTOS_VIEWER_WEBAUTHN_ORIGINS` (comma-separated `scheme://host[:port]`)

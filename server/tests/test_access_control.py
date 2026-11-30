@@ -1,4 +1,4 @@
-"""P1.18: the access-control test from CLAUDE.md.
+"""P1.18: the access-control test from docs/SPEC.md.
 
 User A is assigned only library L1, user B only library L2. Every
 `/api/libraries/{library_id}/...` route is enumerated from the app itself (not

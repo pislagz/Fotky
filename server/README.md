@@ -1,6 +1,6 @@
 # Server
 
-Python 3.12 package. FastAPI and Uvicorn. Phase 0 (read-only library opening, probe CLI, tests) is done; Phase 1 in `docs/TASKS.md` builds the rest. Behavior is `docs/SPEC.md`. The reader follows `docs/PRIOR_ART.md`.
+Python 3.12 package. FastAPI and Uvicorn. Behavior is `docs/SPEC.md`. The reader follows `docs/PRIOR_ART.md`.
 
 `pyproject.toml` lives here in `server/`, so `pip install -e "server[dev]"` works from a fresh clone. The package itself lives here:
 
@@ -20,7 +20,7 @@ deploy/
   docker-compose.yml
 ```
 
-Filenames must not contain `token` or `credential`. The runner cannot read those paths. See `CLAUDE.md`.
+Filenames must not contain `token` or `credential`.
 
 ## Data directory
 

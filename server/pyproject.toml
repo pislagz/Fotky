@@ -57,8 +57,8 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Body", "f
 # conftest.py also puts this directory on sys.path, so `import
 # photos_viewer` resolves even without the `pip install -e` below.
 testpaths = ["tests"]
-# The server makes zero outbound requests (see CLAUDE.md "Offline at
-# runtime"). Enforce that for the whole suite, not just test_no_network.py's
+# The server makes zero outbound requests (see docs/SPEC.md,
+# offline rules). Enforce that for the whole suite, not just test_no_network.py's
 # socket.socket.connect guard: only loopback is reachable, everything else
 # raises pytest_socket.SocketBlockedError.
 addopts = "--disable-socket --allow-hosts=127.0.0.1,::1"
