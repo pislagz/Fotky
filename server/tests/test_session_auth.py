@@ -43,7 +43,7 @@ def client(tmp_path):
     app.dependency_overrides[session_auth.get_db] = lambda: conn
     try:
         # https, not the default http://testserver: the session cookie is
-        # Secure (CLAUDE.md requires it), and a Secure cookie is never sent
+        # Secure (docs/SPEC.md requires it), and a Secure cookie is never sent
         # back over plain http, including by httpx's own cookie jar.
         yield TestClient(app, base_url="https://testserver")
     finally:

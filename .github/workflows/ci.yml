@@ -1,10 +1,10 @@
 name: CI
 
-# Phase 0 gate (see CLAUDE.md, docs/TASKS.md P0.4): the server tests and the
+# Phase 0 gate (see docs/SPEC.md): the server tests and the
 # probe CLI must both pass against the synthetic fixture on Linux and on
 # macOS. Phase 1 (P1.1) adds the web job: Linux only, npm test plus a check
 # that the production bundle has no external URL besides the OSM tile host
-# and its copyright link (see CLAUDE.md "Offline at runtime").
+# and its copyright link (see docs/SPEC.md, offline rules).
 
 # Billing: every job runs on a GitHub-hosted runner. Standard hosted runners,
 # including macOS, are free and unlimited for public repositories. The repo
