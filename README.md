@@ -193,11 +193,10 @@ Update the supported-versions note in `server/photos_viewer/libraries.py` if osx
 - [docs/MANUAL_MAC_TESTS.md](docs/MANUAL_MAC_TESTS.md): checklist for trying a real library on a Mac. Not part of CI.
 - [docs/troubleshooting-libraries.md](docs/troubleshooting-libraries.md): when a library will not open or index.
 - [server/README.md](server/README.md): server packaging, CSRF and trusted-proxy details.
-- [docs/design-refs/README.md](docs/design-refs/README.md): screenshot index for the Photos look.
 
 ## Privacy
 
-Do not commit a real photo, a real `.photoslibrary`, `app.db`, thumbnail caches, or a filled-in `.env`. Tests use a synthetic fixture. The images under `docs/design-refs/` are UI references only.
+Do not commit a real photo, a real `.photoslibrary`, `app.db`, thumbnail caches, or a filled-in `.env`. Tests use a synthetic fixture.
 
 ## Contributing
 
@@ -205,4 +204,6 @@ This is a personal and family project. Please open an issue before a pull reques
 
 ## License
 
-License: see LICENSE
+Copyright (C) 2026 Paweł Pisulski.
+
+Licensed under the GNU Affero General Public License v3.0 (AGPL-3.0). See [LICENSE](LICENSE).

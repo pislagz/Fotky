@@ -63,3 +63,6 @@ docs/TASKS.md
 
 # Demo photos for the README shots (downloaded by scripts/demo_photos.py)
 demo-photos/
+
+# Personal UI reference screenshots (kept locally, not in git)
+docs/design-refs/
