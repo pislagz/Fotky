@@ -2,14 +2,14 @@ import { expect, test, type Page } from "@playwright/test";
 
 // #470: long album / folder names in the desktop sidebar stay on one line,
 // end in an ellipsis, and show the full name in a popover on hover (only when
-// cut off). Uses the demo fixture's "wideo-kasety-mp4" folder. Screenshots go
+// cut off). Uses the demo fixture's "Home Movies" folder. Screenshots go
 // to ../e2e-shots-470/ (not committed); SHOTS_470_PHASE names them.
 const USER = { username: "demo-user", password: "demo-user-pass-1" };
 const SHOTS = "../e2e-shots-470";
 const SHOTS_474 = "e2e-shots-n474";
 const PHASE = process.env.SHOTS_470_PHASE ?? "after";
-const LONG_ALBUM = "3 - 06.08.1999r. Mazury, rejs po jeziorach z rodziną";
-const LONG_FOLDER = "Kasety VHS przegrane w 2004 roku od cioci Basi";
+const LONG_ALBUM = "3 - 06.08.1999 Lake District, boat trip across the lakes with family";
+const LONG_FOLDER = "Old Family Videos digitised in 2004 from the attic boxes";
 
 async function signIn(page: Page) {
   await page.goto("/");

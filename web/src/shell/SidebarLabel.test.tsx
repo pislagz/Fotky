@@ -8,8 +8,8 @@ import { SIDEBAR_TOOLTIP_DELAY_MS } from "./SidebarLabel";
 
 // #470: sidebar rows are one line; a title that is cut off shows its full
 // name in a tooltip after a hover delay, and a title that fits does not.
-const LONG = "3 - 06.08.1999r. Mazury, rejs po jeziorach z rodziną";
-const FOLDER = "Kasety VHS przegrane w 2004 roku od cioci Basi";
+const LONG = "3 - 06.08.1999 Lake District, boat trip across the lakes with family";
+const FOLDER = "Old Family Videos digitised in 2004 from the attic boxes";
 const ALBUMS: AlbumsResponse = {
   tree: [
     {

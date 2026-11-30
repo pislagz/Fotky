@@ -1,5 +1,5 @@
 // Takes the two README screenshots from a running demo server (scripts/dev_demo.py).
-// Run from web/: node ../scripts/hero_shots.mjs <outDir>. Synthetic demo photos only.
+// Run from web/: node ../scripts/hero_shots.mjs <outDir>. CC0 demo photos only (scripts/demo_photos.py).
 import { createRequire } from "node:module";
 const require = createRequire(`${process.cwd()}/package.json`);
 const { chromium } = require("@playwright/test");

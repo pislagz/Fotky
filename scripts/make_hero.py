@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Regenerate docs/images/hero.png (README hero) from two demo screenshots.
 
-Steps (synthetic demo photos only, never a real library):
-  1. .venv/bin/python scripts/dev_demo.py --port 8761 --reset --build
+Steps (CC0 / public-domain demo photos only, never a real library):
+  0. python3 scripts/demo_photos.py demo-photos --credits   # downloads, gitignored
+  1. .venv/bin/python scripts/dev_demo.py --port 8761 --reset --build --photos-dir demo-photos
   2. cd web && DEMO_URL=http://127.0.0.1:8761 node ../scripts/hero_shots.mjs ../docs/images
      (takes screen-iphone.png at 390x844@3x and screen-mac.png at 1440x900@2x)
   3. python3 scripts/make_hero.py          # needs ImageMagick (`convert` or `magick`)
