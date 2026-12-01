@@ -3,8 +3,10 @@
 Reads only `app.db`, never a `.photoslibrary` path, behind
 `session_auth.require_library_assignment` (a foreign `library_id` 404s).
 
-Unnamed face groups are listed too, as Apple Photos does: `name` is null, and
-they come after every named person, most photos first. `person=` accepts them.
+The indexer keeps only the persons Photos' own People album shows (see
+`indexer._people_album_uuids`), not every face group Photos made. Unnamed ones
+among them are listed too, as Apple Photos does: `name` is null, and they come
+after every named person, most photos first. `person=` accepts them.
 People whose every asset is hidden are left out, named or not. Hidden assets
 never count and are never used as the cover face.
 

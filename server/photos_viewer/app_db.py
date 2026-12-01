@@ -574,6 +574,12 @@ _MIGRATIONS: list[list[str]] = [
     [
         "ALTER TABLE users ADD COLUMN show_on_profiles INTEGER NOT NULL DEFAULT 1",
     ],
+    # 32 (#543): the indexer keeps only the persons Photos' People album shows
+    # (`indexer._people_album_uuids`). An unchanged library would keep every
+    # face group until Photos next writes to it, so each re-indexes once.
+    [
+        "UPDATE libraries SET reindex_needed = 1 WHERE last_indexed_signature IS NOT NULL",
+    ],
 ]
 
 
