@@ -164,6 +164,10 @@ describe("iPhone HUD", () => {
     expect(hud).toHaveTextContent("Done");
     expect(hud).toHaveTextContent("2 Items");
     expect(screen.queryByTestId("transfer-ok")).toBeNull();
+    // A line icon, not a text glyph or emoji.
+    const glyph = hud.querySelector(".transfer-hud__glyph--ok");
+    expect(glyph?.querySelector("svg")).not.toBeNull();
+    expect(glyph?.textContent).toBe("");
     await waitFor(() => expect(screen.queryByTestId("transfer-hud")).toBeNull(), { timeout: NOTICE_MS + 1500 });
   });
 
@@ -183,6 +187,9 @@ describe("iPhone HUD", () => {
     fireEvent.click(screen.getByText("Start"));
     expect(await screen.findByTestId("transfer-retry")).toBeInTheDocument();
     expect(screen.queryByText("Done")).toBeNull();
+    const glyph = screen.getByTestId("transfer-hud").querySelector(".transfer-hud__glyph--warn");
+    expect(glyph?.querySelector("svg")).not.toBeNull();
+    expect(glyph?.textContent).toBe("");
   });
 
   it("a dismissed share sheet just ends, with no error", async () => {

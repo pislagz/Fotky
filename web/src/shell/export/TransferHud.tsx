@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Icon } from "../icons";
 import { useFocusScope } from "../viewer/focusScope";
 import { countLabel, type ExportState } from "./exportModel";
 import ProgressRing from "./ProgressRing";
@@ -132,12 +133,12 @@ export default function TransferHud({ flow, layout }: { flow: Flow; layout: "pho
         )}
         {glyph === "warn" && (
           <div className="transfer-hud__glyph transfer-hud__glyph--warn" aria-hidden>
-            !
+            <Icon name="warning" size={40} />
           </div>
         )}
         {glyph === "check" && (
           <div className="transfer-hud__glyph transfer-hud__glyph--ok" aria-hidden>
-            ✓
+            <Icon name="check" size={40} />
           </div>
         )}
         <h2 id="transfer-hud-title" className="transfer-hud__title">

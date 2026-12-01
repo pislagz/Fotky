@@ -44,6 +44,8 @@ test.describe("Save confirmation on the iPhone layout", () => {
     await expect(hud(page)).toHaveAttribute("data-phase", "notice");
     await expect(hud(page)).toContainText("Done");
     await expect(hud(page)).toContainText("2 Items");
+    await expect(hud(page).locator(".transfer-hud__glyph--ok svg")).toBeVisible();
+    await expect(hud(page).locator(".transfer-hud__glyph--ok")).toHaveText("");
     await page.screenshot({ path: `${SHOTS}/534-share-2-items.png` });
     await expect(hud(page)).toHaveCount(0, { timeout: 5000 });
   });
@@ -72,6 +74,8 @@ test.describe("Save confirmation on the iPhone layout", () => {
     await page.getByRole("button", { name: "Share", exact: true }).click();
     await expect(hud(page)).toHaveAttribute("data-phase", "error");
     await expect(page.getByTestId("transfer-retry")).toBeVisible();
+    await expect(hud(page).locator(".transfer-hud__glyph--warn svg")).toBeVisible();
+    await expect(hud(page).locator(".transfer-hud__glyph--warn")).toHaveText("");
     await page.screenshot({ path: `${SHOTS}/534-share-error.png` });
   });
 });
