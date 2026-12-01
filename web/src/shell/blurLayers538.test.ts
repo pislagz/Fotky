@@ -35,4 +35,29 @@ describe("header blur sits under the content (#538)", () => {
     expect(css).toMatch(/\.mobile-viewer__topbar > :not\(\.mobile-viewer__bar-bg\)[^{]*\{[^}]*z-index: 1/);
     expect(css).toMatch(/\.mobile-viewer__bar-bg \{[^}]*pointer-events: none/);
   });
+
+  it("no pseudo-element carries a backdrop-filter, in any stylesheet", () => {
+    const sheets = [css, phone, readFileSync(resolve(root, "src/admin/admin.css"), "utf8")];
+    const offenders = sheets.flatMap((sheet) =>
+      blocks(sheet)
+        .filter((b) => /(?<!-)backdrop-filter: (?!none)/.test(b.body) && /::(before|after)/.test(b.selector))
+        .map((b) => b.selector),
+    );
+    expect(offenders).toEqual([]);
+  });
+
+  it("large-title bar: blur is a real layer under the title, not on the bar", () => {
+    const bar = blocks(phone).filter((b) => /\.large-title-bar(\s*,|$)/.test(b.selector));
+    expect(bar.length).toBeGreaterThan(0);
+    for (const b of bar) expect(b.body).not.toMatch(/(?<!-)backdrop-filter: (?!none)/);
+    expect(phone).toMatch(/\.large-title-bar__bg \{[^}]*z-index: 0;[^}]*pointer-events: none;[^}]*backdrop-filter: blur\(12px\)/);
+    expect(phone).toMatch(/\.large-title-bar__title \{[^}]*position: relative;[^}]*z-index: 1/);
+    expect(phone).not.toMatch(/large-title-bar::(before|after)/);
+  });
+
+  it("tab bar and select bar blur live on real layers under their buttons", () => {
+    expect(phone).toMatch(/\.tab-bar__bg \{[^}]*z-index: 0;[^}]*backdrop-filter/);
+    expect(phone).toMatch(/\.mobile-library__select-bar-bg \{[^}]*z-index: 0;[^}]*backdrop-filter/);
+    expect(phone).toMatch(/\.mobile-library__select-bar > :not\(\.mobile-library__select-bar-bg\) \{[^}]*z-index: 1/);
+  });
 });

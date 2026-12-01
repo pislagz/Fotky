@@ -22,6 +22,7 @@ export default function LargeTitleScreen({
   return (
     <div className={`${className} large-title-screen`}>
       <div className="large-title-bar" data-collapsed={collapsed} aria-hidden="true">
+        <div className="large-title-bar__bg" />
         <span className="large-title-bar__title">{title}</span>
       </div>
       <div

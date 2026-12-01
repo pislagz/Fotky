@@ -77,3 +77,67 @@ test("#538 viewer header is sharp over the photo", async ({ page }) => {
     if (await page.locator(sel).count()) await expectOnTop(page, sel);
   }
 });
+
+const shot = (page: Page, name: string) => page.screenshot({ path: `e2e/screenshots/538-${name}.png` });
+
+async function scrollUnder(page: Page, sel: string) {
+  const scroller = page.locator(`${sel}:visible`).first();
+  await scroller.evaluate((el) => (el.scrollTop = Math.min(el.scrollHeight, 400)));
+  await page.waitForTimeout(500);
+}
+
+test("#538 Collections (Albums) large title and bar blur are sharp", async ({ page }) => {
+  mkdirSync("e2e/screenshots", { recursive: true });
+  await signIn(page);
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Albums" }).click();
+  await expect(page.locator(".large-title-screen").first()).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await shot(page, "collections-rest");
+  const scroll = page.getByTestId("large-title-scroll");
+  await scroll.evaluate((el) => (el.scrollTop = Math.min(el.scrollHeight - el.clientHeight, 200)));
+  await page.waitForTimeout(500);
+  await shot(page, "collections-scrolled");
+  await expectOnTop(page, ".large-title-bar__title");
+  await expectOnTop(page, ".tab-bar__label >> nth=0");
+});
+
+test("#538 album view header is sharp over scrolled photos", async ({ page }) => {
+  mkdirSync("e2e/screenshots", { recursive: true });
+  await signIn(page);
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Albums" }).click();
+  const tile = page.locator(".album-card").first();
+  await expect(tile).toBeVisible({ timeout: 15000 });
+  await tile.click();
+  await expect(page.locator(".mobile-library__top-bar--nav")).toBeVisible();
+  await page.waitForTimeout(800);
+  await scrollUnder(page, ".mobile-library__scroll");
+  await shot(page, "album");
+  for (const sel of [".mobile-library__back", ".mobile-library__top-bar--nav h1"]) {
+    if (await page.locator(`${sel}:visible`).count()) await expectOnTop(page, `${sel}:visible`);
+  }
+});
+
+test("#538 search screen is sharp", async ({ page }) => {
+  mkdirSync("e2e/screenshots", { recursive: true });
+  await signIn(page);
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Search", exact: true }).click();
+  const field = page.getByRole("searchbox", { name: "Search photos" });
+  await field.fill("a");
+  await page.waitForTimeout(1200);
+  await shot(page, "search");
+  await expectOnTop(page, ".search-box");
+});
+
+test("#538 viewer Info sheet is sharp", async ({ page }) => {
+  mkdirSync("e2e/screenshots", { recursive: true });
+  await signIn(page);
+  await page.locator(".tab-bar").getByRole("button", { name: "Library" }).click();
+  await page.getByRole("tab", { name: "All Photos" }).click();
+  await page.locator(".mobile-library__scroll:visible img").first().click();
+  await page.getByRole("button", { name: "Info", exact: true }).click();
+  const sheet = page.getByTestId("viewer-info-sheet");
+  await expect(sheet).toBeVisible();
+  await page.waitForTimeout(800);
+  await shot(page, "sheet");
+  await expectOnTop(page, '[data-testid="viewer-info-sheet"] h2, [data-testid="viewer-info-sheet"] button');
+});
