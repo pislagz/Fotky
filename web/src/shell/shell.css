@@ -6216,6 +6216,18 @@ textarea,
 .transfer-hud--phone .progress-ring__track {
   stroke: var(--hud-ring-track);
 }
+/* A confirmation, not a question: no scrim, and taps go through to the photo. */
+.transfer-hud--notice {
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  pointer-events: none;
+  animation: none;
+}
+.transfer-hud--notice .transfer-hud__card {
+  min-width: 150px;
+  padding-bottom: var(--space-20);
+}
 @keyframes transfer-hud-in {
   from {
     opacity: 0;

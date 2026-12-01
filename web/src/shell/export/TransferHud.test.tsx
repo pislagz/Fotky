@@ -4,7 +4,7 @@ import { mockFetch } from "../../testHelpers";
 import type { ExportItem } from "./exportModel";
 import { SHARE_MAX_BYTES, SHARE_MAX_FILES } from "./exportModel";
 import { setTransferFormat } from "./transferFormat";
-import TransferHud, { HUD_DELAY_MS } from "./TransferHud";
+import TransferHud, { HUD_DELAY_MS, NOTICE_MS } from "./TransferHud";
 import { useExport } from "./useExport";
 
 const ITEMS: ExportItem[] = [
@@ -65,7 +65,8 @@ describe("iPhone share, no HUD when it is fast", () => {
     render(<Harness items={[ITEMS[0]]} />);
     fireEvent.click(screen.getByText("Start"));
     await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
-    expect(screen.queryByTestId("transfer-hud")).toBeNull();
+    // No progress HUD for a quick fetch; only the "Done" confirmation after the sheet closes.
+    expect(screen.queryByTestId("transfer-hud")?.getAttribute("data-phase") ?? "notice").toBe("notice");
     expect((share.mock.calls[0][0].files as File[]).map((file) => file.name)).toEqual(["IMG_1.HEIC"]);
   });
 
@@ -153,6 +154,37 @@ describe("iPhone HUD", () => {
     expect(share).toHaveBeenCalledTimes(1);
   });
 
+  it("confirms with 'Done' and the item count when the share sheet completes, then dismisses itself (#534)", async () => {
+    stubServer();
+    stubShare();
+    render(<Harness />);
+    fireEvent.click(screen.getByText("Start"));
+    const hud = await screen.findByTestId("transfer-hud");
+    expect(hud).toHaveAttribute("data-phase", "notice");
+    expect(hud).toHaveTextContent("Done");
+    expect(hud).toHaveTextContent("2 Items");
+    expect(screen.queryByTestId("transfer-ok")).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId("transfer-hud")).toBeNull(), { timeout: NOTICE_MS + 1500 });
+  });
+
+  it("confirms after the 'Share N Items' tap too (#534)", async () => {
+    stubServer();
+    stubShare(async () => {}, { userActivation: { isActive: false } });
+    render(<Harness />);
+    fireEvent.click(screen.getByText("Start"));
+    fireEvent.click(await screen.findByRole("button", { name: "Share 2 Items" }));
+    expect(await screen.findByText("Done")).toBeInTheDocument();
+  });
+
+  it("a share sheet that fails shows the error with Try Again, not 'Done' (#534)", async () => {
+    stubServer();
+    stubShare(() => Promise.reject(new TypeError("Type error")));
+    render(<Harness />);
+    fireEvent.click(screen.getByText("Start"));
+    expect(await screen.findByTestId("transfer-retry")).toBeInTheDocument();
+    expect(screen.queryByText("Done")).toBeNull();
+  });
+
   it("a dismissed share sheet just ends, with no error", async () => {
     stubServer();
     const share = stubShare(() => Promise.reject(new DOMException("cancelled", "AbortError")));
@@ -162,6 +194,8 @@ describe("iPhone HUD", () => {
     await act(async () => {});
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByTestId("transfer-hud")).toBeNull();
+    expect(screen.queryByText("Done")).toBeNull();
   });
 
   it("over the file limit offers Save as ZIP to Files, which buys a ZIP ticket", async () => {
