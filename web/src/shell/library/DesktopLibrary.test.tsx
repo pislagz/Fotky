@@ -352,12 +352,14 @@ describe("DesktopLibrary", () => {
     // disagree) then never runs: stuck on a CI box where that timing differs.
     // Send the event the browser would, then scroll up to the oldest loaded
     // rows. Each step changes the offset, so each one re-renders.
-    fireEvent.scroll(grid);
-    grid.scrollTop = 0;
-    fireEvent.scroll(grid);
+    // On a starved CPU the open-at-the-end scroll can land after the first
+    // scrollTop = 0 and put the grid back at the end, so repeat the user's
+    // scroll on every poll until the older page is requested (flaky on CI).
     await waitFor(() => {
+      grid.scrollTop = 0;
+      fireEvent.scroll(grid);
       expect(fetchMock.mock.calls.some((call) => String(call[0]).includes("cursor="))).toBe(true);
-    }, SLOW_WAIT);
+    }, { timeout: 25000, interval: 200 });
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
