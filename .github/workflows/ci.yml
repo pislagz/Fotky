@@ -23,6 +23,7 @@ concurrency:
 jobs:
   server:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       # P0.6: never let osxphotos reach out for a version check.
       OSXPHOTOS_NO_VERSION_CHECK: "1"
@@ -72,6 +73,7 @@ jobs:
 
   server-macos:
     runs-on: macos-latest
+    timeout-minutes: 20
     env:
       # P0.6: never let osxphotos reach out for a version check.
       OSXPHOTOS_NO_VERSION_CHECK: "1"

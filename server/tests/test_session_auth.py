@@ -202,7 +202,7 @@ def test_concurrent_first_run_setup_creates_exactly_one_admin(tmp_path):
     def attempt(username):
         conn = app_db.connect(tmp_path)
         try:
-            barrier.wait()
+            barrier.wait(timeout=30)
             try:
                 payload = session_auth.AdminSetupRequest(
                     username=username, password=VALID_PASSWORD
@@ -223,7 +223,8 @@ def test_concurrent_first_run_setup_creates_exactly_one_admin(tmp_path):
     for t in threads:
         t.start()
     for t in threads:
-        t.join()
+        t.join(timeout=60)
+    assert not any(t.is_alive() for t in threads)
 
     assert [outcome for outcome, _ in outcomes].count("ok") == 1
     error_statuses = [status for outcome, status in outcomes if outcome == "error"]
@@ -235,6 +236,28 @@ def test_concurrent_first_run_setup_creates_exactly_one_admin(tmp_path):
     finally:
         conn.close()
     assert count == 1
+
+
+def test_first_connections_racing_on_a_fresh_app_db_all_succeed(tmp_path):
+    """#546: concurrent first opens used to fail with "database is locked" on
+    the WAL switch. In the test above that killed one thread before its
+    barrier and hung the other forever."""
+    for round_ in range(40):
+        data_dir = tmp_path / f"r{round_}"
+        errors: list[BaseException] = []
+
+        def open_and_close(data_dir=data_dir, errors=errors):
+            try:
+                app_db.connect(data_dir).close()
+            except BaseException as exc:  # noqa: BLE001 - report, don't hang
+                errors.append(exc)
+
+        threads = [threading.Thread(target=open_and_close) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=60)
+        assert not errors
 
 
 def test_setup_admin_rejects_a_password_shorter_than_12_characters(client):
