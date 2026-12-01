@@ -54,13 +54,13 @@ function periodCards(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll('[data-testid="period-card"]'));
 }
 
-function mockAssets(items: AssetListItem[]) {
+function mockAssets(items: AssetListItem[], maxPage = Infinity) {
   return mockFetch((url) => {
     if (url === "/api/libraries/1/summary") return computeSummary(items);
     const match = url.match(/^\/api\/libraries\/1\/assets\?(.*)$/);
     if (match) {
       const params = new URLSearchParams(match[1]);
-      const limit = Number(params.get("limit"));
+      const limit = Math.min(Number(params.get("limit")), maxPage);
       const cursor = params.get("cursor");
       const startIndex = cursor ? items.findIndex((item) => item.id === cursor) + 1 : 0;
       const page = items.slice(startIndex, startIndex + limit);
@@ -336,7 +336,14 @@ describe("DesktopLibrary", () => {
     const items = Array.from({ length: 300 }, (_, i) =>
       makeItem(`p${i}`, `2024-05-10T10:00:00`),
     );
-    const fetchMock = mockAssets(items);
+    // Pages of 198 (33 rows of 6), not the app's 200. Rows are chunked from the
+    // oldest loaded photo, so a page that is not a whole number of rows moves
+    // every photo to another column once the older page is prepended (200 % 6
+    // = 2). Then the column ArrowUp is holding, and the photo it lands on
+    // (p244 instead of p240), depends on whether the older page arrived before
+    // the first key press: a race that failed on slow runners (#533). With
+    // whole-row pages the layout, and so the landing cell, is the same either way.
+    const fetchMock = mockAssets(items, 198);
 
     const { container } = render(<DesktopLibrary libraryId={1} />);
     await screen.findAllByRole("img", undefined, SLOW_WAIT);
@@ -518,12 +525,20 @@ describe("DesktopLibrary", () => {
     it("the browser's dblclick after our own detection does not open twice", async () => {
       const { container } = await renderAllPhotos();
       const target = cells(container)[1];
-      fireEvent.click(target);
-      fireEvent.click(target);
-      await screen.findByTestId("desktop-viewer");
-      fireEvent.click(screen.getByLabelText("Back"));
-      fireEvent.doubleClick(target);
-      expect(screen.queryByTestId("desktop-viewer")).toBeNull();
+      // The component swallows a dblclick for DOUBLE_CLICK_MS (500) after its own
+      // detection opened the Viewer. Freeze the clock so a starved CPU cannot
+      // stretch the gap past that window (flaky on slow runners, #533).
+      const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+      try {
+        fireEvent.click(target);
+        fireEvent.click(target);
+        await screen.findByTestId("desktop-viewer");
+        fireEvent.click(screen.getByLabelText("Back"));
+        fireEvent.doubleClick(target);
+        expect(screen.queryByTestId("desktop-viewer")).toBeNull();
+      } finally {
+        now.mockRestore();
+      }
     });
 
     it("selecting a tile keeps every tile and image element (no remount, no re-decode)", async () => {
