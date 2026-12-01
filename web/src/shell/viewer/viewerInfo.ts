@@ -13,6 +13,65 @@ export function formatDateLine(iso: string | null): string {
   return date.toLocaleString(undefined, { dateStyle: "long", timeStyle: "short", timeZone: "UTC" });
 }
 
+// iOS Info line: "Tuesday • 1 Dec 2026 • 15:45", same naive-as-UTC reading.
+export function formatInfoDateLine(iso: string | null): string {
+  if (!iso) return "";
+  const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(iso);
+  if (!match) return "";
+  const [, year, month, day, hour, minute] = match;
+  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute)));
+  const part = (options: Intl.DateTimeFormatOptions) =>
+    date.toLocaleString(undefined, { ...options, timeZone: "UTC" });
+  return [
+    part({ weekday: "long" }),
+    part({ day: "numeric", month: "short", year: "numeric" }),
+    part({ hour: "2-digit", minute: "2-digit", hour12: false }),
+  ].join(" \u2022 ");
+}
+
+// HEIC is shown as HEIF, like iOS; anything else is its upper-cased extension.
+export function formatFormatBadge(filename: string): string {
+  const ext = /\.([A-Za-z0-9]+)$/.exec(filename)?.[1]?.toUpperCase();
+  if (!ext) return "";
+  if (ext === "HEIC") return "HEIF";
+  if (ext === "JPG") return "JPEG";
+  return ext;
+}
+
+// "12 MP • 3024 × 4032 • 4.1 MB"; each part only when known.
+export function formatMegapixelLine(width: number | null, height: number | null, size: string): string {
+  const parts: string[] = [];
+  if (width && height) {
+    parts.push(`${Math.max(1, Math.round((width * height) / 1_000_000))} MP`, `${width} \u00d7 ${height}`);
+  }
+  if (size) parts.push(size);
+  return parts.join(" \u2022 ");
+}
+
+export interface ExifCell {
+  key: "iso" | "focal" | "bias" | "aperture" | "shutter";
+  text: string;
+}
+
+// The thin-divider strip at the bottom of the camera card: ISO, focal length,
+// exposure bias, aperture, shutter. Missing values are skipped.
+export function exifStrip(
+  detail: Pick<AssetDetailResponse, "iso" | "focal_length" | "exposure_bias" | "aperture" | "shutter_speed">,
+): ExifCell[] {
+  const cells: ExifCell[] = [];
+  const num = (value: number, digits: number) =>
+    value.toLocaleString(undefined, { maximumFractionDigits: digits });
+  if (detail.iso) cells.push({ key: "iso", text: `ISO ${detail.iso}` });
+  if (detail.focal_length) cells.push({ key: "focal", text: `${num(detail.focal_length, 0)} mm` });
+  if (detail.exposure_bias != null) cells.push({ key: "bias", text: `${num(detail.exposure_bias, 1)} ev` });
+  if (detail.aperture) cells.push({ key: "aperture", text: `\u0192${num(detail.aperture, 1)}` });
+  const t = detail.shutter_speed;
+  if (t && t > 0) {
+    cells.push({ key: "shutter", text: t >= 0.5 ? `${num(t, 1)} s` : `1/${Math.round(1 / t)} s` });
+  }
+  return cells;
+}
+
 export function formatCameraLine(detail: Pick<AssetDetailResponse, "camera_make" | "camera_model">): string {
   return [detail.camera_make, detail.camera_model].filter(Boolean).join(" ");
 }

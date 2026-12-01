@@ -605,8 +605,8 @@ describe("MobileViewer", () => {
     expect(sheet).toHaveTextContent("Alex");
     expect(sheet).toHaveTextContent("Trip");
     expect(sheet).toHaveTextContent("San Francisco, CA");
-    // Mobile's info sheet omits file name/size; that's desktop-only.
-    expect(sheet).not.toHaveTextContent("a1.jpg");
+    // iOS shows the file name under the date (#548).
+    expect(sheet).toHaveTextContent("a1.jpg");
   });
 
 
@@ -865,9 +865,10 @@ describe("MobileViewer info sheet styling (#112)", () => {
   it("is opaque so the icon row and filmstrip do not show through", () => {
     const css = readFileSync(join(__dirname, "..", "shell.css"), "utf-8");
     const rule = /\.mobile-viewer__info-sheet \{([^}]*)\}/.exec(css)?.[1] ?? "";
-    expect(rule).toMatch(/background:\s*var\(--surface-dark\)\s*;/);
+    expect(rule).toMatch(/background:\s*var\(--surface-black\)\s*;/);
     expect(rule).not.toMatch(/rgba/);
     const tokens = readFileSync(join(__dirname, "..", "tokens.css"), "utf-8");
+    expect(tokens).toMatch(/--surface-black:\s*#[0-9a-f]{1,6}\s*;/i);
     expect(tokens).toMatch(/--surface-dark:\s*#[0-9a-f]{6}\s*;/i);
   });
 });

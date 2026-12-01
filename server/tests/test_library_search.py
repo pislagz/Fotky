@@ -327,6 +327,15 @@ def test_migration_21_flags_indexed_libraries_for_reindex(tmp_path):
         db.execute("ALTER TABLE users DROP COLUMN avatar_version")  # 26 (#256)
         db.execute("ALTER TABLE users DROP COLUMN show_on_profiles")  # 31 (#519)
         db.execute("ALTER TABLE assets DROP COLUMN is_syndicated")  # migration 27
+        for column in (  # migration 32 (#548)
+            "lens_model",
+            "focal_length",
+            "aperture",
+            "shutter_speed",
+            "iso",
+            "exposure_bias",
+        ):
+            db.execute(f"ALTER TABLE assets DROP COLUMN {column}")
         for column in (  # migration 28 (#461)
             "indexed_identity",
             "in_place_since",
@@ -527,6 +536,16 @@ def test_migration_25_flags_indexed_libraries_for_reindex(tmp_path):
         db.execute("ALTER TABLE users DROP COLUMN avatar_version")  # 26 (#256)
         db.execute("ALTER TABLE users DROP COLUMN show_on_profiles")  # 31 (#519)
         db.execute("ALTER TABLE assets DROP COLUMN is_syndicated")  # 27
+        db.execute("ALTER TABLE assets DROP COLUMN lens_model")  # migration 32 (#548)
+        db.execute("ALTER TABLE assets DROP COLUMN focal_length")  # migration 32 (#548)
+        db.execute("ALTER TABLE assets DROP COLUMN aperture")  # migration 32 (#548)
+        db.execute(
+            "ALTER TABLE assets DROP COLUMN shutter_speed"
+        )  # migration 32 (#548)
+        db.execute("ALTER TABLE assets DROP COLUMN iso")  # migration 32 (#548)
+        db.execute(
+            "ALTER TABLE assets DROP COLUMN exposure_bias"
+        )  # migration 32 (#548)
         for column in (  # migration 28 (#461)
             "indexed_identity",
             "in_place_since",

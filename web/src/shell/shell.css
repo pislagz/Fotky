@@ -3261,7 +3261,7 @@ html.has-app-height .shell--mobile {
   overflow-y: auto;
   /* Opaque (#112): at 95% the icon row and filmstrip thumbs showed through. */
   z-index: 2;
-  background: var(--surface-dark);
+  background: var(--surface-black);
   /* The viewer's own text colour is dark in light mode; the sheet is always dark. */
   color: var(--color-white);
   border-radius: var(--radius-14) var(--radius-14) 0 0;
@@ -6533,4 +6533,121 @@ textarea,
   border-radius: var(--radius-14);
   border: 0;
   background: var(--color-card);
+}
+
+/* #548/#554: Info cards, shared by the iPhone sheet and the desktop side
+   panel. Always dark, like iOS Photos' info panel, in both colour schemes. */
+.info-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  color: var(--color-white);
+}
+
+.info-card {
+  background: var(--surface-dark);
+  border-radius: var(--radius-22);
+  overflow: hidden;
+  font-size: var(--font-size-body-sm);
+}
+
+.info-card__primary {
+  color: var(--color-white);
+  font-size: var(--font-size-body-sm);
+}
+
+.info-card__secondary,
+.info-card__lens,
+.info-card__label {
+  color: var(--color-on-dark-secondary);
+}
+
+.info-card__label {
+  font-size: var(--font-size-footnote);
+}
+
+.info-card > :where(.info-card__primary, .info-card__secondary) {
+  padding-inline: var(--space-16);
+}
+
+.info-card > .info-card__primary {
+  padding-top: var(--space-12);
+}
+
+.info-card > .info-card__secondary {
+  padding-bottom: var(--space-12);
+}
+
+.info-card__row {
+  padding: var(--space-12) var(--space-16);
+}
+
+.info-card__row + .info-card__row,
+.info-card__strip {
+  border-top: 0.5px solid var(--color-on-dark-line);
+}
+
+.info-card__camera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.info-card__badge {
+  flex: none;
+  padding: var(--space-2) var(--space-10);
+  border-radius: var(--radius-pill);
+  background: var(--surface-dark-raised);
+  font-size: var(--font-size-footnote);
+}
+
+.info-card__strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-12) 0;
+  color: var(--color-on-dark-secondary);
+  font-size: var(--font-size-footnote);
+  font-variant-numeric: tabular-nums;
+}
+
+.info-card__cell {
+  flex: 1 1 0;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.info-card__cell + .info-card__cell {
+  border-left: 0.5px solid var(--color-on-dark-line);
+}
+
+.info-card--map .map-mini {
+  margin-top: 0;
+  height: 150px;
+  border-radius: 0;
+}
+
+.info-card--map .map-mini__off-note {
+  margin: 0;
+  padding: var(--space-12) var(--space-16) 0;
+  color: var(--color-on-dark-secondary);
+}
+
+.info-card__place {
+  padding: var(--space-12) var(--space-16);
+  color: var(--color-link-on-dark);
+}
+
+/* The desktop panel is a column next to the photo (iPad landscape style). */
+.desktop-viewer__info-panel {
+  width: 340px;
+  flex: 0 0 340px;
+  background: var(--surface-black);
+  color: var(--color-white);
+  padding: var(--space-12);
+}
+
+.desktop-viewer__info-panel .viewer-info-note {
+  color: var(--color-on-dark-secondary);
 }

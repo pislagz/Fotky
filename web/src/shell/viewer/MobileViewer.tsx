@@ -7,9 +7,9 @@ import { useExport } from "../export/useExport";
 import { canCopyImage, copyAssetImage, copyAssetLink } from "./download";
 import { useViewerActions } from "./ViewerActionsContext";
 import { Filmstrip } from "./Filmstrip";
-import MiniMap from "../map/MiniMap";
 import { useOutsidePress } from "../useOutsidePress";
-import { InfoRows, OriginalMissingNote, OriginalOutsideNote } from "./InfoRows";
+import { InfoCards } from "./InfoCards";
+import { OriginalMissingNote, OriginalOutsideNote } from "./InfoRows";
 import { useAssetDetailState } from "./useAssetDetail";
 import { useViewerMedia } from "./useViewerMedia";
 import { thumbnailFor, useFocusScope } from "./focusScope";
@@ -21,7 +21,7 @@ import { ViewerStill } from "./ViewerStill";
 import { gridThumbUrl, previewThumbUrl } from "./mediaUrls";
 import * as g from "./gestures";
 import { viewerKeyAction } from "./viewerKeys";
-import { buildInfoRows, formatShortPlaceName } from "./viewerInfo";
+import { formatShortPlaceName } from "./viewerInfo";
 import { type ViewerTitle, formatViewerTitle } from "./viewerTitle";
 import { useChromeVisibility } from "./useChromeVisibility";
 
@@ -508,7 +508,6 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
       } as CSSProperties)
     : undefined;
   const stillOnError = media.showingOriginal || media.wantsOriginal ? media.onOriginalError : undefined;
-  const infoRows = detail ? buildInfoRows(detail) : [];
   // #211: line 1 relative day, line 2 "time . place"; Info keeps the full date.
   // #416: never blank. Until this asset's detail lands keep the last title (or
   // derive one from the list item's date); never render an empty line 1.
@@ -735,10 +734,7 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
             <Icon name="close" size={16} />
           </button>
           <OriginalMissingNote available={detail?.original_available} className="viewer-info-note mobile-viewer__info-note" />
-          <InfoRows rows={infoRows} className="mobile-viewer__info-rows" />
-          {detail?.latitude != null && detail.longitude != null && (
-            <MiniMap latitude={detail.latitude} longitude={detail.longitude} />
-          )}
+          <InfoCards detail={detail} />
         </div>
       )}
       <TransferHud flow={exportFlow} layout="phone" />
