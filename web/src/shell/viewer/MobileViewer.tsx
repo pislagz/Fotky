@@ -7,7 +7,6 @@ import { useExport } from "../export/useExport";
 import { canCopyImage, copyAssetImage, copyAssetLink } from "./download";
 import { useViewerActions } from "./ViewerActionsContext";
 import { Filmstrip } from "./Filmstrip";
-import { useOutsidePress } from "../useOutsidePress";
 import { InfoCards } from "./InfoCards";
 import { OriginalMissingNote, OriginalOutsideNote } from "./InfoRows";
 import { useAssetDetailState } from "./useAssetDetail";
@@ -131,9 +130,7 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
   // True while a release (settle, spring-back, tap zoom) animates.
   const [animating, setAnimating] = useState(false);
   const scale = view.scale;
-  const sheetRef = useRef<HTMLDivElement | null>(null);
   const infoButtonRef = useRef<HTMLButtonElement | null>(null);
-  useOutsidePress(infoOpen, [sheetRef, infoButtonRef], () => setInfoOpen(false));
   // D59: the library behind is inert while the Viewer is open; focus goes back
   // to the thumbnail it was opened from.
   const openedFromId = useRef(item?.id);
@@ -141,12 +138,11 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
   shownId.current = item?.id;
   // The tile the close zoom lands on; the opener's if that one is gone.
   useFocusScope(rootRef, { restoreTo: () => thumbnailFor(shownId.current) ?? thumbnailFor(openedFromId.current) });
-  // D23/D59: the Info sheet covers the toolbar and filmstrip, so while it is
-  // open only the sheet is reachable; closing it puts focus back on Info.
-  useFocusScope(sheetRef, {
-    active: infoOpen,
-    initialFocus: () => sheetRef.current?.querySelector<HTMLElement>("button") ?? null,
-  });
+  // #548b: Info is not an overlay. The photo slides up and the cards sit under
+  // it in the same scrolling view, so nothing is made inert; Info toggles it.
+  useEffect(() => {
+    if (infoOpen) setView(g.FIT);
+  }, [infoOpen]);
 
   const gesture = useRef<Gesture>({
     mode: "none",
@@ -344,7 +340,8 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
     if (state.mode === "page") {
       setPageDx(g.pagingOffset(dx, index > 0, index < items.length - 1, box.w));
     } else if (state.mode === "dismiss") {
-      setDrag({ x: dx, y: Math.max(0, dy) });
+      // With Info open a swipe down closes Info, not the viewer (on release).
+      if (!infoOpen) setDrag({ x: dx, y: Math.max(0, dy) });
     } else if (state.mode === "pan") {
       const bounds = g.panBounds(state.view0.scale, fitOf(box), box);
       setView({ scale: state.view0.scale, ...g.clampPan({ x: state.view0.x + dx, y: state.view0.y + dy }, bounds) });
@@ -405,6 +402,11 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
       !state.longPressed &&
       !onControl
     ) {
+      // Info open: a tap on the photo puts it back, like iOS.
+      if (infoOpen) {
+        setInfoOpen(false);
+        return;
+      }
       if (!state.multiTouch && Date.now() - state.startT < g.DOUBLE_TAP_MS) {
         state.lastTapTime = Date.now();
         state.lastTapX = state.startX;
@@ -430,7 +432,9 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
         commitPage(decision, box.w);
       }
     } else if (mode === "dismiss") {
-      if (g.shouldDismiss(state.dy, velocity.y)) {
+      if (infoOpen) {
+        if (g.shouldDismiss(state.dy, velocity.y) || state.dy > g.INFO_SWIPE_UP_PX / 2) setInfoOpen(false);
+      } else if (g.shouldDismiss(state.dy, velocity.y)) {
         dismiss(dragFrame(drag, g.dismissLook(drag.y).scale));
       } else {
         animate(() => setDrag({ x: 0, y: 0 }));
@@ -520,7 +524,7 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
 
   return (
     <div
-      className={`mobile-viewer${closing ? " is-closing" : ""}${chromeHidden ? " is-chrome-hidden" : ""}`}
+      className={`mobile-viewer${closing ? " is-closing" : ""}${chromeHidden ? " is-chrome-hidden" : ""}${infoOpen ? " is-info-open" : ""}`}
       data-testid="mobile-viewer"
       ref={rootRef}
       tabIndex={-1}
@@ -687,6 +691,12 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
         )}
         <OriginalOutsideNote outside={detail?.original_outside_library} className="viewer-outside-banner" />
       </div>
+      {infoOpen && (
+        <div className="mobile-viewer__info-sheet" data-testid="viewer-info-sheet">
+          <OriginalMissingNote available={detail?.original_available} className="viewer-info-note mobile-viewer__info-note" />
+          <InfoCards detail={detail} />
+        </div>
+      )}
       <div className="mobile-viewer__bottombar">
         <Filmstrip
           libraryId={libraryId}
@@ -723,20 +733,6 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
           </button>
         </div>
       </div>
-      {infoOpen && (
-        <div className="mobile-viewer__info-sheet" data-testid="viewer-info-sheet" ref={sheetRef}>
-          <button
-            type="button"
-            className="mobile-viewer__info-sheet-close"
-            onClick={() => setInfoOpen(false)}
-            aria-label="Close info"
-          >
-            <Icon name="close" size={16} />
-          </button>
-          <OriginalMissingNote available={detail?.original_available} className="viewer-info-note mobile-viewer__info-note" />
-          <InfoCards detail={detail} />
-        </div>
-      )}
       <TransferHud flow={exportFlow} layout="phone" />
     </div>
   );

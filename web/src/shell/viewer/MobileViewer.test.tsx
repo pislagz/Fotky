@@ -861,15 +861,45 @@ describe("favorite status styling (#131)", () => {
   });
 });
 
-describe("MobileViewer info sheet styling (#112)", () => {
-  it("is opaque so the icon row and filmstrip do not show through", () => {
-    const css = readFileSync(join(__dirname, "..", "shell.css"), "utf-8");
-    const rule = /\.mobile-viewer__info-sheet \{([^}]*)\}/.exec(css)?.[1] ?? "";
+describe("MobileViewer Info layout (#548b)", () => {
+  const css = () => readFileSync(join(__dirname, "..", "shell.css"), "utf-8");
+  it("cards are in-flow on black under the photo, not an absolutely positioned drawer", () => {
+    const rule = /\.mobile-viewer__info-sheet \{([^}]*)\}/.exec(css())?.[1] ?? "";
     expect(rule).toMatch(/background:\s*var\(--surface-black\)\s*;/);
-    expect(rule).not.toMatch(/rgba/);
-    const tokens = readFileSync(join(__dirname, "..", "tokens.css"), "utf-8");
-    expect(tokens).toMatch(/--surface-black:\s*#[0-9a-f]{1,6}\s*;/i);
-    expect(tokens).toMatch(/--surface-dark:\s*#[0-9a-f]{6}\s*;/i);
+    expect(rule).not.toMatch(/position:\s*(absolute|fixed)/);
+    expect(css()).not.toMatch(/info-sheet-close/);
+    expect(css()).toMatch(/\.mobile-viewer\.is-info-open \.mobile-viewer__stage \{[^}]*animation: info-photo-in/);
+  });
+
+  it("has no close button; the photo shrinks (is-info-open) and Info again, a tap on the photo, or a swipe down closes", async () => {
+    const items = [makeItem("a1")];
+    mockDetail({ a1: makeDetail("a1") });
+    render(<MobileViewer libraryId={1} items={items} index={0} onIndexChange={() => {}} onClose={() => {}} />);
+    const root = screen.getByTestId("mobile-viewer");
+    const stage = screen.getByTestId("mobile-viewer-stage");
+    fireEvent.click(screen.getByLabelText("Info"));
+    await screen.findByTestId("viewer-info-sheet");
+    expect(root).toHaveClass("is-info-open");
+    expect(screen.queryByLabelText("Close info")).toBeNull();
+    // The cards come after the photo in the same container.
+    expect(stage.compareDocumentPosition(screen.getByTestId("viewer-info-sheet")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText("Info"));
+    expect(screen.queryByTestId("viewer-info-sheet")).toBeNull();
+    expect(root).not.toHaveClass("is-info-open");
+
+    fireEvent.click(screen.getByLabelText("Info"));
+    await screen.findByTestId("viewer-info-sheet");
+    fireEvent.touchStart(stage, { touches: [{ clientX: 200, clientY: 100 }] });
+    fireEvent.touchEnd(stage, { touches: [], changedTouches: [{ clientX: 200, clientY: 100 }] });
+    expect(screen.queryByTestId("viewer-info-sheet")).toBeNull();
+
+    fireEvent.click(screen.getByLabelText("Info"));
+    await screen.findByTestId("viewer-info-sheet");
+    drag(stage, [200, 100], [200, 400], 500);
+    expect(screen.queryByTestId("viewer-info-sheet")).toBeNull();
+    // Swipe down closed Info only; the viewer is still there.
+    expect(screen.getByTestId("mobile-viewer")).toBeInTheDocument();
   });
 });
 

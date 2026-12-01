@@ -3252,31 +3252,48 @@ html.has-app-height .shell--mobile {
   margin: var(--space-6) 0 var(--space-10);
 }
 
-.mobile-viewer__info-sheet {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  max-height: 60%;
+/* #548b: Info is part of the page, not an overlay. The stage shrinks to the
+   top and the cards follow it inside the scrolling viewer, on black; the
+   icon row stays pinned at the bottom. */
+.mobile-viewer.is-info-open {
   overflow-y: auto;
-  /* Opaque (#112): at 95% the icon row and filmstrip thumbs showed through. */
-  z-index: 2;
-  background: var(--surface-black);
-  /* The viewer's own text colour is dark in light mode; the sheet is always dark. */
-  color: var(--color-white);
-  border-radius: var(--radius-14) var(--radius-14) 0 0;
-  padding: var(--space-16);
-  animation: sheet-in var(--dur-slide) var(--ease-slide);
+  overscroll-behavior: contain;
+  background-color: var(--color-black);
 }
 
-.mobile-viewer__info-sheet-close {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  border: none;
-  background: transparent;
+.mobile-viewer.is-info-open .mobile-viewer__topbar,
+.mobile-viewer.is-info-open .mobile-viewer__filmstrip {
+  display: none;
+}
+
+.mobile-viewer.is-info-open > * {
+  flex-shrink: 0;
+}
+
+.mobile-viewer.is-info-open .mobile-viewer__stage {
+  flex: none;
+  height: 42dvh;
+  animation: info-photo-in var(--dur-slide) var(--ease-slide);
+}
+
+.mobile-viewer.is-info-open .mobile-viewer__bottombar {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.mobile-viewer.is-info-open .mobile-viewer__icon-row > * {
+  pointer-events: auto;
+}
+
+.mobile-viewer__info-sheet {
+  background: var(--surface-black);
+  /* The viewer's own text colour is dark in light mode; Info is always dark. */
   color: var(--color-white);
-  cursor: default;
+  padding: var(--space-16);
+  animation: info-cards-in var(--dur-slide) var(--ease-slide);
 }
 
 .mobile-viewer__info-rows__row {
@@ -4844,10 +4861,16 @@ html.has-app-height .shell--mobile {
   }
 }
 
-@keyframes sheet-in {
+@keyframes info-photo-in {
+  from {
+    height: calc(100dvh - 220px);
+  }
+}
+
+@keyframes info-cards-in {
   from {
     opacity: 0;
-    transform: translateY(100%);
+    transform: translateY(40px);
   }
 }
 
