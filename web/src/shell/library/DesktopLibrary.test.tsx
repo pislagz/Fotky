@@ -342,27 +342,13 @@ describe("DesktopLibrary", () => {
     await screen.findAllByRole("img", undefined, SLOW_WAIT);
     const grid = screen.getByTestId("desktop-library-grid");
 
-    // The key presses below run synchronously, so the older page (200 + 100
-    // items) must already be in state: otherwise focus clamps at the oldest
-    // loaded photo and the test races the page fetch.
-    // Load the older page the way a user does. The grid opens at the end by
-    // setting scrollTop, which a browser follows with a scroll event but jsdom
-    // does not, so the virtualizer can keep offset 0 while scrollTop is at the
-    // end, and the load-older effect (which refuses to run while the two
-    // disagree) then never runs: stuck on a CI box where that timing differs.
-    // Send the event the browser would, then scroll up to the oldest loaded
-    // rows. Each step changes the offset, so each one re-renders.
-    // On a starved CPU the open-at-the-end scroll can land after the first
-    // scrollTop = 0 and put the grid back at the end, so repeat the user's
-    // scroll on every poll until the older page is requested (flaky on CI).
-    await waitFor(() => {
-      grid.scrollTop = 0;
-      fireEvent.scroll(grid);
-      expect(fetchMock.mock.calls.some((call) => String(call[0]).includes("cursor="))).toBe(true);
-    }, { timeout: 25000, interval: 200 });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
+    // Do not wait for the older page by scrolling to the top. That load is
+    // gated on the virtualizer's offset matching scrollTop, and jsdom sends no
+    // scroll event when the grid opens at its end, so on some runners the
+    // scroll route never fires (CI run 46614965292, #533). The keyboard route
+    // does not depend on layout: ArrowUp past the last loaded row records the
+    // remaining presses (pendingDownRef), requests the older page, and
+    // finishes them once it is in. Press synchronously so that is exercised.
 
     // Oldest first (#224): the Library opens at the newest photos, so each
     // ArrowUp moves focus a full row toward older photos (6 columns at the
@@ -379,10 +365,16 @@ describe("DesktopLibrary", () => {
     // when the CPU is starved (#201), so it alone gets a longer timeout.
     await waitFor(
       () => {
+        // jsdom sends no scroll event after the grid scrolls the focused row
+        // into view, so the virtualizer's offset can stay behind scrollTop and
+        // leave the focused cell unmounted. Send the event a browser would
+        // (full-suite CI-like load, where this failed once with the page loaded).
+        fireEvent.scroll(grid);
+        expect(fetchMock.mock.calls.some((call) => String(call[0]).includes("cursor="))).toBe(true);
         const focused = container.querySelector('[data-asset-id="p240"][data-selected="true"]');
         expect(focused).not.toBeNull();
       },
-      SLOW_WAIT,
+      { timeout: 20000, interval: 100 },
     );
   }, SLOW_TEST);
 
