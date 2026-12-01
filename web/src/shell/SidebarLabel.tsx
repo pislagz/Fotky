@@ -131,6 +131,9 @@ export default function SidebarLabel({ text }: { text: string }) {
           timer.current = undefined;
           const el = ref.current;
           if (!el || !isTruncated(el)) return;
+          // A title added during the delay (extension, library) would show a
+          // native tooltip beside ours; clear it just before ours appears.
+          stripNativeTooltips(el);
           closeActive?.();
           closeActive = stable;
           showTip(text, pointerX.current, el.getBoundingClientRect().bottom + 6);
