@@ -1,4 +1,4 @@
-# Apple Photos App
+<h1><img src="web/public/icons/apple-touch-icon.png" alt="App icon" width="64" height="64" align="absmiddle">&nbsp;Apple Photos App</h1>
 
 A private, read-only web app that lets your family browse your Apple Photos libraries from an iPhone or a Mac, looking like Apple's own Photos app. It never changes your photos and never talks to the internet.
 
