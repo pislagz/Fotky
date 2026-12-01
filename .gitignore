@@ -57,8 +57,8 @@ web/e2e-shots-504/
 web/e2e-shots-475/
 web/e2e-shots-483/
 
-# Local agent handoff notes, not published
-CLAUDE.md
+# Local agent notes (private), not published
+CLAUDE.local.md
 docs/TASKS.md
 
 # Demo photos for the README shots (downloaded by scripts/demo_photos.py)
