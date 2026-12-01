@@ -273,6 +273,8 @@ export interface SessionResponse {
   id: string;
   username: string;
   device: string | null;
+  /** The name the person gave this device, if any. */
+  device_name?: string | null;
   created_at: string;
   last_seen_at: string;
   expires_at: string;

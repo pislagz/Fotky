@@ -2,6 +2,7 @@ import { useState } from "react";
 import { type LibrarySummary, type MeResponse, removeAvatar } from "../../api";
 import AvatarPicker from "../AvatarPicker";
 import ChangePasswordDialog from "../ChangePasswordDialog";
+import DevicesDialog from "../DevicesDialog";
 import PasskeysDialog from "../PasskeysDialog";
 import { Icon } from "../icons";
 import LargeTitleScreen from "../LargeTitleScreen";
@@ -34,6 +35,7 @@ export default function MoreScreen({
   const utilities = libraries.find((l) => l.id === activeLibraryId)?.utilities ?? { enabled: false, imports: false, hidden: false };
   const [changingPassword, setChangingPassword] = useState(false);
   const [managingPasskeys, setManagingPasskeys] = useState(false);
+  const [managingDevices, setManagingDevices] = useState(false);
   const [choosingAvatar, setChoosingAvatar] = useState(false);
   const [transferFormat, setTransferFormat] = useTransferFormat();
   // #519: a passwordless user cannot unlock Hidden, so it is not offered.
@@ -54,6 +56,7 @@ export default function MoreScreen({
           )}
           {changingPassword && <ChangePasswordDialog onClose={() => setChangingPassword(false)} />}
           {managingPasskeys && <PasskeysDialog onClose={() => setManagingPasskeys(false)} />}
+          {managingDevices && <DevicesDialog onClose={() => setManagingDevices(false)} />}
         </>
       }
     >
@@ -171,6 +174,11 @@ export default function MoreScreen({
           <li>
             <button type="button" className="more-screen__item" onClick={() => setManagingPasskeys(true)}>
               Passkeys
+            </button>
+          </li>
+          <li>
+            <button type="button" className="more-screen__item" onClick={() => setManagingDevices(true)}>
+              Devices
             </button>
           </li>
           <li>

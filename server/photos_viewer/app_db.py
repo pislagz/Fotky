@@ -574,6 +574,11 @@ _MIGRATIONS: list[list[str]] = [
     [
         "ALTER TABLE users ADD COLUMN show_on_profiles INTEGER NOT NULL DEFAULT 1",
     ],
+    # 32 (#551): a name the user gave this device. It wins over the one
+    # detected from `sessions.device` (the browser's User-Agent).
+    [
+        "ALTER TABLE sessions ADD COLUMN device_name TEXT",
+    ],
 ]
 
 

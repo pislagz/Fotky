@@ -465,7 +465,9 @@ def accept_invite(
         actor=payload.username,
         detail=f"role={invite['role']}",
     )
-    raw_token, max_age = session_auth.create_session(db, user_id)
+    raw_token, max_age = session_auth.create_session(
+        db, user_id, device=session_auth._device_text(request)
+    )
     response.set_cookie(
         key=session_auth.COOKIE_NAME,
         value=raw_token,
@@ -591,6 +593,7 @@ class SessionResponse(BaseModel):
     id: str
     username: str
     device: str | None
+    device_name: str | None = None
     created_at: str
     last_seen_at: str
     expires_at: str
@@ -614,6 +617,7 @@ def list_sessions(
             id=row["public_id"],
             username=row["username"],
             device=row["device"],
+            device_name=row["device_name"],
             created_at=row["created_at"],
             last_seen_at=row["last_seen_at"],
             expires_at=row["expires_at"],
