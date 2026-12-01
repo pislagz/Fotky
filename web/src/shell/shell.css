@@ -808,7 +808,17 @@ html.has-app-height .shell--mobile {
   padding: 0 var(--space-4) var(--space-4);
 }
 
-.period-grid--phone .period-grid__header + .period-grid__month {
+/* #531: the iPhone list is virtualized with fixed row heights, mirrored in
+   PeriodCards.tsx: a month header is 14px + a 28px line + 4px, and the first
+   one, right under the large title, drops its top padding. */
+.period-grid--phone .period-grid__month {
+  box-sizing: border-box;
+  line-height: 28px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.period-grid--phone .period-grid__month--first {
   padding-top: 0;
 }
 
@@ -1120,12 +1130,6 @@ html.has-app-height .shell--mobile {
   opacity: 0.6;
 }
 
-.mobile-library__select-caption {
-  margin: 0 var(--space-8) var(--space-4);
-  font-size: var(--font-size-subhead);
-  color: var(--color-label-secondary);
-  text-align: center;
-}
 
 
 /* Bottom tab bar: translucent, icons + labels, safe-area aware. Light,
@@ -1674,8 +1678,7 @@ html.has-app-height .shell--mobile {
   flex: 0 0 var(--sidebar-width, 220px);
   width: var(--sidebar-width, 220px);
   box-sizing: border-box;
-  overflow-x: hidden;
-  overflow-y: auto;
+  overflow: hidden;
   transition:
     flex-basis var(--dur-zoom) var(--ease-zoom),
     width var(--dur-zoom) var(--ease-zoom),
@@ -1752,6 +1755,43 @@ html.has-app-height .shell--mobile {
   cursor: default;
 }
 
+/* #470: one line per row. The title truncates with an ellipsis; the full
+   name is in SidebarLabel's tooltip. */
+.sidebar__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* macOS tooltip: small, system font, light or dark with the appearance. */
+.sidebar-tooltip {
+  position: fixed;
+  pointer-events: none;
+  z-index: 1000;
+  max-width: min(420px, calc(100vw - 16px));
+  box-sizing: border-box;
+  padding: var(--space-2) var(--space-6);
+  border-radius: var(--radius-tooltip);
+  background: var(--material-tooltip);
+  box-shadow: var(--shadow-tooltip);
+  color: var(--color-label);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-footnote);
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  animation: sidebar-tooltip-in var(--dur-tint) var(--ease-tint);
+}
+
+@keyframes sidebar-tooltip-in {
+  from {
+    opacity: 0;
+  }
+}
+
 .sidebar__icon {
   flex: 0 0 auto;
   width: 18px;
@@ -1811,8 +1851,23 @@ html.has-app-height .shell--mobile {
   transition: none;
 }
 
+/* #513: header fixed, the list scrolls alone, the account footer stays pinned. */
+.sidebar__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
 .sidebar .account-menu {
-  margin-top: auto;
+  flex: 0 0 auto;
+  margin-top: 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid transparent;
+}
+
+.sidebar--footer-sep .account-menu {
+  border-top-color: var(--color-hairline);
 }
 
 .shell--desktop .shell__main {
@@ -2459,16 +2514,6 @@ html.has-app-height .shell--mobile {
   z-index: 1;
 }
 
-/* Transparent layer under the popup and button. It takes the closing tap so
-   the photo underneath never gets it, and stops the grid scrolling behind. */
-.filter-menu__backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  touch-action: none;
-  pointer-events: auto;
-}
-
 /* Glass card, like the iOS Photos menu. */
 .filter-menu--mobile .filter-menu__popup {
   z-index: 2;
@@ -2616,13 +2661,26 @@ html.has-app-height .shell--mobile {
 
 .filter-menu__chevron {
   display: inline-flex;
+  align-items: center;
+  align-self: center;
+  line-height: 0;
+  /* Optical: the glyph box is centred on the row, but the label's cap-height
+     centre sits about a point higher than its line box centre. */
+  position: relative;
+  top: -1px;
   margin-left: auto;
   padding-left: var(--space-10);
   color: var(--color-label-secondary);
 }
 
-/* Points right on a row that opens a card, down on the open card's header. */
-.filter-menu__chevron[data-open="true"] {
+.filter-menu__chevron > svg {
+  display: block;
+}
+
+/* Points right on a row that opens a card, down on the open card's header.
+   Rotate the glyph itself: rotating the span would pivot on its padded box
+   and push the glyph about 5px down and left of the label (#479). */
+.filter-menu__chevron[data-open="true"] > svg {
   transform: rotate(90deg);
 }
 
@@ -2886,6 +2944,15 @@ html.has-app-height .shell--mobile {
   flex: 0 0 auto;
   margin-left: 12px;
   font-size: var(--font-size-body-sm);
+}
+
+.mac-menu__caption {
+  margin: 0;
+  padding: 2px 12px 6px;
+  max-width: 240px;
+  font-size: var(--font-size-caption);
+  line-height: 1.3;
+  color: var(--color-label-secondary);
 }
 
 .mac-menu__separator {
@@ -3391,6 +3458,27 @@ html.has-app-height .shell--mobile {
 
 .desktop-viewer__topbar .toolbar-button:hover:not(:disabled) {
   color: var(--color-label);
+}
+
+/* #509: the Download control (DownloadMenu) keeps the grid toolbar's look in the
+   viewer: label colour, 8px radius, the narrow ▾ hit area. */
+.desktop-viewer__topbar .download-menu .toolbar-button {
+  color: var(--color-label);
+  border-radius: var(--radius-8);
+}
+.desktop-viewer__topbar .download-menu .download-menu__main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.desktop-viewer__topbar .download-menu--plain .download-menu__main {
+  border-radius: var(--radius-8);
+}
+.desktop-viewer__topbar .download-menu .download-menu__chevron {
+  width: var(--space-16);
+  min-width: var(--space-16);
+  aspect-ratio: auto;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
 }
 
 .desktop-viewer__topbar .toolbar-button[aria-pressed="true"] {
@@ -4515,80 +4603,15 @@ html.has-app-height .shell--mobile {
   gap: var(--space-8);
   font-size: var(--font-size-caption);
 }
-.zip-status__option {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
-}
 .zip-status progress {
   width: 120px;
 }
 .zip-status__error {
   color: var(--color-danger-text);
 }
-.zip-status__option,
 .zip-status [role="status"] {
   white-space: nowrap;
 }
-/* iPhone select bar: the HEIC option and the progress line sit on their own
-   full-width rows under the toolbar row, so nothing gets squeezed and the
-   option is a whole-row tap target with a switch, like a Settings row (#259). */
-.zip-status--row {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--space-4);
-  padding: 0 var(--space-8);
-  font-size: var(--font-size-subhead);
-}
-.zip-status--row:empty {
-  display: none;
-}
-.zip-status--row > [role="status"],
-.zip-status--row > [role="alert"] {
-  text-align: center;
-}
-.zip-status--row progress {
-  width: 100%;
-}
-.zip-status__option--row {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-12);
-  min-height: 44px;
-  padding: 0 var(--space-12);
-  border-radius: var(--radius-10);
-  background: var(--color-fill-subtle);
-  font-size: var(--font-size-headline);
-  color: var(--color-label);
-  cursor: default;
-}
-.zip-status__option--row input[role="switch"] {
-  appearance: none;
-  -webkit-appearance: none;
-  flex: 0 0 auto;
-  width: 51px;
-  height: 31px;
-  margin: 0;
-  border-radius: var(--radius-16);
-  background:
-    radial-gradient(circle at 15.5px 50%, var(--color-white) 0 13.5px, transparent 14px),
-    var(--color-fill-strong);
-  cursor: default;
-  transition: background var(--dur-chrome);
-}
-.zip-status__option--row input[role="switch"]:checked {
-  background:
-    radial-gradient(circle at calc(100% - 15.5px) 50%, var(--color-white) 0 13.5px, transparent 14px),
-    var(--accent);
-}
-.zip-status__option--row input[role="switch"]:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-
-/* ---------------------------------------------------------------------- */
 /* P3.4 Polish: focus ring, motion, sidebar collapse                       */
 /* ---------------------------------------------------------------------- */
 
@@ -4996,40 +5019,6 @@ html.has-app-height .shell--mobile {
 }
 
 
-/* D50: HEIC files a JPEG zip could not convert. */
-.heic-fallback {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-16);
-  background: var(--backdrop-material);
-  -webkit-backdrop-filter: var(--blur-material);
-  backdrop-filter: var(--blur-material);
-  animation: backdrop-in var(--dur-dialog) var(--ease-menu);
-}
-.heic-fallback__card {
-  max-width: 420px;
-  width: 100%;
-  padding: var(--space-16);
-  border-radius: var(--radius-popup);
-  background: var(--color-card-raised);
-  color: var(--color-label);
-  box-shadow: var(--shadow-popup);
-  animation: dialog-in var(--dur-dialog) var(--ease-slide);
-  overflow-wrap: anywhere;
-}
-.heic-fallback__card p {
-  margin: 0 0 var(--space-14);
-}
-.heic-fallback__buttons {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-8);
-}
 
 /* D41: the Map view with OpenStreetMap tiles switched off. */
 .map-view__off-note {
@@ -5946,6 +5935,48 @@ textarea,
   pointer-events: none;
 }
 
+/* Viewer ••• menu: reuses the iPhone glass menu; the wrapper anchors the card
+   under the button and lifts the button above the closing backdrop. */
+.viewer-more {
+  position: relative;
+}
+
+.viewer-more__button {
+  position: relative;
+  z-index: 1;
+}
+
+.viewer-more .filter-menu__popup {
+  right: 0;
+  z-index: 3;
+}
+
+/* #503: full-viewer catcher under the open ••• menu; the topbar sits above it. */
+.viewer-more__backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  touch-action: none;
+}
+
+.mobile-viewer__topbar {
+  position: relative;
+  z-index: 2;
+}
+
+/* While the menu is open the bare topbar (title, gaps) counts as outside. */
+.mobile-viewer__topbar.has-more-open {
+  pointer-events: none;
+}
+
+.mobile-viewer__topbar.has-more-open > * {
+  pointer-events: auto;
+}
+
+.mobile-viewer__topbar.has-more-open .mobile-viewer__title {
+  pointer-events: none;
+}
+
 /* #482: desktop download progress is a ring in the Download button, and the toolbar
    status holds only the HEIC option, so nothing is clipped or reflows the bar. */
 .zip-status--toolbar {
@@ -5972,4 +6003,559 @@ textarea,
 .zip-ring__value {
   stroke: var(--accent);
   stroke-linecap: round;
+}
+
+/* #514 Show in All Photos: the tile pulses an accent ring, then settles. */
+.mobile-library__cell-wrap[data-located="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 3px solid var(--accent);
+  pointer-events: none;
+  animation: library-locate var(--dur-locate) ease-out forwards;
+}
+
+@keyframes library-locate {
+  0%, 60% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* ---------------------------------------------------------------------- */
+/* #507 Transfer HUD, Mac Download menu, progress ring                     */
+/* ---------------------------------------------------------------------- */
+.progress-ring__track {
+  fill: none;
+  stroke-width: 2.5;
+  stroke: var(--color-separator);
+}
+.progress-ring__value {
+  fill: none;
+  stroke-width: 2.5;
+  stroke: var(--accent);
+  stroke-linecap: round;
+  transition: stroke-dasharray var(--dur-ring) linear;
+}
+.is-indeterminate {
+  animation: progress-ring-spin var(--dur-ring-spin) linear infinite;
+}
+@keyframes progress-ring-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .is-indeterminate {
+    animation-duration: var(--dur-ring-spin-slow);
+  }
+}
+.zip-status__retry {
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--font-size-caption);
+  padding: 0 var(--space-4);
+  cursor: default;
+}
+
+/* Mac Download button with its ▾ menu: one toolbar control, two hit areas. */
+.download-menu {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.download-menu__main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.download-menu--plain .download-menu__main {
+  border-radius: var(--radius-8);
+}
+.download-menu__chevron {
+  width: var(--space-16);
+  min-width: var(--space-16);
+  padding: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.download-menu__chevron-icon {
+  transform: rotate(90deg);
+}
+.download-menu__popup {
+  position: absolute;
+  top: calc(100% + var(--space-4));
+  right: 0;
+  z-index: 40;
+  min-width: 250px;
+  padding: var(--space-5);
+  border-radius: var(--radius-card);
+  background: var(--material-popover);
+  -webkit-backdrop-filter: var(--blur-material);
+  backdrop-filter: var(--blur-material);
+  box-shadow: var(--shadow-popup), 0 0 0 0.5px var(--color-hairline);
+  animation: menu-in var(--dur-menu) var(--ease-menu);
+}
+.download-menu__popup button {
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  padding: var(--space-5) var(--space-10);
+  border: none;
+  border-radius: var(--radius-8);
+  background: transparent;
+  color: var(--color-label);
+  font: inherit;
+  font-size: var(--font-size-body-sm);
+  text-align: left;
+  white-space: nowrap;
+  cursor: default;
+}
+.download-menu__popup button:hover,
+.download-menu__popup button:focus-visible {
+  background: var(--accent);
+  color: var(--color-white);
+  outline-width: 0;
+}
+
+/* The transfer HUD. Phone: the iOS system HUD -- a blurred rounded panel, SF
+   type (system-ui), a ring, plain tinted text rows, no web buttons. Desktop:
+   a small macOS alert for the cases that need a decision. */
+.transfer-hud {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-20);
+  font-family: system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.transfer-hud__card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  color: var(--color-label);
+  /* Focused by script when it opens; a ring around the whole card means nothing. */
+  outline-width: 0;
+  overflow-wrap: anywhere;
+}
+.transfer-hud__glyph {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}
+.transfer-hud__ring {
+  width: 44px;
+  height: 44px;
+}
+.transfer-hud__ring .progress-ring__track,
+.transfer-hud__ring .progress-ring__value {
+  stroke-width: 2;
+}
+.transfer-hud__glyph--warn,
+.transfer-hud__glyph--ok {
+  font-size: var(--font-size-title-lg);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1;
+}
+.transfer-hud__glyph--warn {
+  color: var(--color-danger-text);
+}
+.transfer-hud__glyph--ok {
+  color: var(--accent);
+}
+.transfer-hud__title {
+  margin: 0;
+  font-weight: var(--font-weight-semibold);
+}
+.transfer-hud__message {
+  margin: 0;
+  color: var(--color-label-secondary);
+}
+.transfer-hud__rows {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+}
+.transfer-hud__row {
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  cursor: default;
+}
+
+.transfer-hud--phone {
+  background: var(--hud-scrim);
+  animation: backdrop-in var(--dur-hud-scrim) var(--ease-menu);
+  -webkit-tap-highlight-color: transparent;
+}
+.transfer-hud--phone .transfer-hud__card {
+  width: min(270px, 100%);
+  padding: var(--space-20) 0 0;
+  border-radius: var(--radius-24);
+  background: var(--hud-material);
+  -webkit-backdrop-filter: var(--blur-hud);
+  backdrop-filter: var(--blur-hud);
+  box-shadow: var(--hud-shadow);
+  animation: transfer-hud-in var(--dur-hud) var(--ease-slide);
+}
+.transfer-hud--phone .transfer-hud__glyph {
+  margin-bottom: var(--space-10);
+}
+.transfer-hud--phone .transfer-hud__title {
+  padding: 0 var(--space-20);
+  font-size: var(--font-size-headline);
+  line-height: 22px;
+}
+.transfer-hud--phone .transfer-hud__message {
+  padding: var(--space-2) var(--space-20) 0;
+  font-size: var(--font-size-subhead);
+  line-height: 18px;
+}
+.transfer-hud--phone .transfer-hud__rows {
+  margin-top: var(--space-16);
+  border-top: 0.5px solid var(--color-separator);
+}
+.transfer-hud--phone .transfer-hud__row {
+  min-height: 46px;
+  font-size: var(--font-size-headline);
+  font-weight: var(--font-weight-regular, 400);
+}
+.transfer-hud--phone .transfer-hud__row + .transfer-hud__row {
+  border-top: 0.5px solid var(--color-separator);
+}
+.transfer-hud--phone .transfer-hud__row--primary {
+  font-weight: var(--font-weight-semibold);
+}
+.transfer-hud--phone .transfer-hud__row:active {
+  background: var(--hud-row-pressed);
+}
+.transfer-hud--phone .transfer-hud__row:last-child {
+  border-radius: 0 0 var(--radius-24) var(--radius-24);
+}
+.transfer-hud--phone .progress-ring__track {
+  stroke: var(--hud-ring-track);
+}
+@keyframes transfer-hud-in {
+  from {
+    opacity: 0;
+    transform: scale(1.08);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .transfer-hud--phone .transfer-hud__card {
+    background: var(--hud-material-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+.transfer-hud--desktop {
+  background: var(--backdrop-material);
+  -webkit-backdrop-filter: var(--blur-material);
+  backdrop-filter: var(--blur-material);
+  animation: backdrop-in var(--dur-dialog) var(--ease-menu);
+}
+.transfer-hud--desktop .transfer-hud__card {
+  width: min(300px, 100%);
+  padding: var(--space-20) var(--space-20) var(--space-16);
+  border-radius: var(--radius-popup);
+  background: var(--material-popover);
+  box-shadow: var(--shadow-popup), 0 0 0 0.5px var(--color-hairline);
+  animation: dialog-in var(--dur-dialog) var(--ease-slide);
+}
+.transfer-hud--desktop .transfer-hud__glyph {
+  margin-bottom: var(--space-8);
+}
+.transfer-hud--desktop .transfer-hud__title {
+  font-size: var(--font-size-subhead);
+  line-height: 16px;
+}
+.transfer-hud--desktop .transfer-hud__message {
+  margin-top: var(--space-6);
+  font-size: var(--font-size-caption);
+  line-height: 15px;
+}
+.transfer-hud--desktop .transfer-hud__rows {
+  gap: var(--space-8);
+  margin-top: var(--space-16);
+}
+.transfer-hud--desktop .transfer-hud__row {
+  min-height: 22px;
+  border-radius: var(--radius-small);
+  background: var(--color-fill-subtle);
+  color: var(--color-label);
+  font-size: var(--font-size-subhead);
+  box-shadow: var(--shadow-push-button);
+}
+.transfer-hud--desktop .transfer-hud__row--primary {
+  order: -1;
+  background: var(--accent);
+  color: var(--color-white);
+}
+
+/* More > Photo Format: a checkmark list like iOS Settings. */
+.more-screen__item--choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  box-sizing: border-box;
+}
+.more-screen__check {
+  color: var(--accent);
+}
+.more-screen__switch-note {
+  margin: 0;
+  padding: var(--space-4) var(--space-16) var(--space-8);
+  font-size: var(--font-size-caption);
+  color: var(--color-label-secondary);
+}
+.more-screen__group + .more-screen__switch-note {
+  margin: calc(-1 * var(--space-14)) 0 var(--space-20);
+}
+
+/* ---------------------------------------------------------------------- */
+/* #519 Family login: "Who's watching?" profile screen and password step.  */
+/* ---------------------------------------------------------------------- */
+.profiles-screen {
+  padding: var(--space-24) var(--space-16);
+}
+
+.profiles {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-20);
+  color: var(--color-label);
+}
+
+.profiles__title {
+  margin: 0;
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--tracking-title);
+  text-align: center;
+}
+
+.profiles__grid {
+  list-style: none;
+  margin: var(--space-12) 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 28px;
+}
+
+.profile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-10);
+  width: 132px;
+  padding: var(--space-8);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-card);
+  color: inherit;
+  font: inherit;
+  cursor: default;
+}
+
+.profile:disabled {
+  opacity: 0.55;
+}
+
+.profile .profile__avatar,
+.profiles--step .profile__avatar {
+  width: 112px;
+  height: 112px;
+  font-size: var(--font-size-title-large);
+  box-shadow: 0 0 0 3px transparent;
+  transition: box-shadow var(--dur-select) var(--ease-select), transform var(--dur-select) var(--ease-select);
+}
+
+.profile:hover:not(:disabled) .profile__avatar,
+.profile:focus-visible .profile__avatar {
+  box-shadow: 0 0 0 3px var(--accent);
+}
+
+/* The ring is drawn round the avatar, so the tile itself keeps a transparent
+   outline (still visible in forced-colors mode). */
+.profile:focus-visible {
+  outline: 2px solid transparent;
+}
+
+.profile:active:not(:disabled) .profile__avatar {
+  transform: scale(0.96);
+}
+
+.profile__name {
+  font-size: var(--font-size-body-lg);
+  font-weight: var(--font-weight-medium);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profiles__other,
+.profiles__back {
+  background: transparent;
+  border: 0;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--font-size-body);
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-8);
+  cursor: default;
+}
+
+.profiles__other:focus-visible,
+.profiles__back:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.profiles__error {
+  margin: 0;
+  color: var(--color-danger-text);
+  font-size: var(--font-size-body);
+  text-align: center;
+}
+
+.profiles__note {
+  margin: 0;
+  max-width: 320px;
+  text-align: center;
+  color: var(--color-label-secondary);
+  font-size: var(--font-size-body);
+  line-height: 1.35;
+}
+
+.profiles--step {
+  max-width: 340px;
+}
+
+.profiles--step .profile__avatar--large {
+  width: 128px;
+  height: 128px;
+  font-size: var(--font-size-title-large);
+}
+
+.profiles__form {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-12);
+}
+
+.profiles__form label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  font-size: var(--font-size-subhead);
+  color: var(--color-label-secondary);
+}
+
+.profiles__form input[type="password"] {
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-8);
+  border: 1px solid var(--color-separator);
+  background: var(--color-card);
+  color: var(--color-label);
+  font-size: var(--font-size-headline);
+}
+
+.profiles__form input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+
+.profiles__form label.profiles__keep {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.profiles__submit {
+  background: var(--accent);
+  color: var(--color-white);
+  border: 0;
+  border-radius: var(--radius-8);
+  padding: var(--space-8) var(--space-12);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-semibold);
+  cursor: default;
+}
+
+.profiles__submit:disabled {
+  opacity: 0.45;
+}
+
+.login-card__back {
+  display: block;
+  margin: var(--space-12) auto 0;
+  background: transparent;
+  border: 0;
+  color: var(--accent);
+  font: inherit;
+  cursor: default;
+}
+
+/* iPhone (iOS 27): two columns, round avatars, capsule button. */
+.login-screen--mobile.profiles-screen {
+  align-items: flex-start;
+  padding-top: 72px;
+}
+
+.login-screen--mobile .profiles__title {
+  font-size: var(--font-size-title-large);
+  letter-spacing: var(--tracking-title-large);
+}
+
+.login-screen--mobile .profiles__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-16);
+  width: 100%;
+  max-width: 340px;
+}
+
+.login-screen--mobile .profile {
+  width: 100%;
+  background: var(--color-card);
+  padding: var(--space-16) var(--space-8);
+  border-radius: var(--radius-26);
+}
+
+.login-screen--mobile .profile .profile__avatar {
+  width: 88px;
+  height: 88px;
+  font-size: var(--font-size-title);
+}
+
+.login-screen--mobile .profile:active:not(:disabled) {
+  opacity: 0.7;
+}
+
+.login-screen--mobile .profiles__submit {
+  min-height: 50px;
+  border-radius: var(--radius-pill);
+}
+
+.login-screen--mobile .profiles__form input[type="password"] {
+  min-height: 50px;
+  border-radius: var(--radius-14);
+  border: 0;
+  background: var(--color-card);
 }

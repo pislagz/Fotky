@@ -1,17 +1,15 @@
-import HeicFallbackModal from "./HeicFallbackModal";
 import { CheckBadge, TileOverlays } from "./TileOverlays";
 import MobileGridHeader, { type MobileGridNav } from "./MobileGridHeader";
-import ZipStatus from "./ZipStatus";
 import { Icon } from "../icons";
 import { selectionCountLabel } from "./selectionText";
-import { selectionHasHeic, useZipDownload } from "./zipDownload";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AssetListItem } from "../../api";
 import { assetAlt } from "../assetAlt";
 import { albumMessages, filterEmptyMessages, isWholeLibraryEmpty, LIBRARY_EMPTY_TEXT } from "./albumText";
 import LibraryEmptyState from "./LibraryEmptyState";
-import { downloadSingleAsset, shareOrDownloadAssets, shareReadyFiles } from "../viewer/download";
+import TransferHud from "../export/TransferHud";
+import { useExport } from "../export/useExport";
 import MobileViewer from "../viewer/MobileViewer";
 import { VIEWS, type ViewKey } from "./grouping";
 import PeriodCardGrid from "./PeriodCards";
@@ -30,6 +28,7 @@ import { fadeGhost, reducedMotion, resetLayer, scaleLayer, snapBack, tokenMs } f
 import { DEFAULT_COLUMNS, type GridColumns, levelAfter, levelIndex, ZOOM_LEVELS, stepsForScale } from "./zoomLevels";
 import { shouldKeepEndAboveBar } from "./selectBarShift";
 import { useSwipeSelect } from "./useSwipeSelect";
+import { useTouchTap } from "./useTouchTap";
 import FadeImage from "./FadeImage";
 import SharpImage from "./SharpImage";
 import { sharpSizeFor } from "./gridMetrics";
@@ -53,6 +52,8 @@ export default function MobileLibrary({
   libraryId,
   initialAssetId,
   onInitialAssetOpened,
+  showAssetId,
+  onShowAssetDone,
   resetSignal = 0,
   album,
   isAdmin = false,
@@ -62,6 +63,9 @@ export default function MobileLibrary({
   isAdmin?: boolean;
   initialAssetId?: string;
   onInitialAssetOpened?: () => void;
+  // #514 Show in All Photos: scroll to this photo and flash its tile, no Viewer.
+  showAssetId?: string;
+  onShowAssetDone?: () => void;
   // Bumped by the shell when the already-active Library tab is tapped again.
   resetSignal?: number;
   // P2.1: an album's id (or `smart:<slug>`). Lists only that album, as one
@@ -220,13 +224,24 @@ export default function MobileLibrary({
     [items, setOpenIndex],
   );
   useDeepLinkOpen(initialAssetId, items, loading, done, loadMore, openFromLink, onInitialAssetOpened);
+  const [flashId, setFlashId] = useState<string | null>(null);
+  const showFromViewer = useCallback(
+    (index: number) => {
+      setView("all");
+      setRevealId(items[index]?.id ?? null);
+      setFlashId(items[index]?.id ?? null);
+    },
+    [items],
+  );
+  useDeepLinkOpen(showAssetId, items, loading, done, loadMore, showFromViewer, onShowAssetDone);
+  useEffect(() => {
+    if (!flashId) return;
+    const timer = window.setTimeout(() => setFlashId(null), 1800);
+    return () => window.clearTimeout(timer);
+  }, [flashId]);
   const [selectMode, setSelectMode] = useState(false);
   const segmentRef = useSlidingPill<HTMLDivElement>(view, !selectMode && !album);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [sharing, setSharing] = useState(false);
-  // Files already fetched for a share the browser blocked (expired tap); the
-  // next Share tap hands them to the share sheet with no await in between.
-  const [readyFiles, setReadyFiles] = useState<File[] | null>(null);
   const selectBarRef = useRef<HTMLDivElement | null>(null);
   const [selectBarHeight, setSelectBarHeight] = useState(0);
 
@@ -234,7 +249,6 @@ export default function MobileLibrary({
   useSwipeSelect(selectMode && !isTileView, scrollRef, itemOrder, selectedIds, setSelectedIds);
 
   const toggleSelected = useCallback((id: string) => {
-    setReadyFiles(null);
     setSelectedIds((previous) => {
       const next = new Set(previous);
       if (next.has(id)) next.delete(id);
@@ -246,7 +260,6 @@ export default function MobileLibrary({
   function exitSelectMode() {
     setSelectMode(false);
     setSelectedIds(new Set());
-    setReadyFiles(null);
   }
 
   // P1.17 iPhone multi-select: tapping a cell in select mode toggles it
@@ -263,6 +276,27 @@ export default function MobileLibrary({
       if (index !== -1) setOpenIndex(index);
     },
     [items, selectMode, toggleSelected],
+  );
+
+  // iPhone: a tile opens when the finger lifts (useTouchTap.ts), because iOS
+  // can deliver a tap's touches without ever sending its click. If the click
+  // does come for the same tile, it is ignored for a moment so a tap never
+  // acts twice (it would toggle a selection back off in Select mode).
+  const lastTouchTap = useRef<{ id: string; at: number } | null>(null);
+  const itemsById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
+  useTouchTap(scrollRef, (id) => {
+    const item = itemsById.get(id);
+    if (!item) return;
+    lastTouchTap.current = { id, at: performance.now() };
+    openItem(item);
+  });
+  const clickItem = useCallback(
+    (item: AssetListItem) => {
+      const last = lastTouchTap.current;
+      if (last && last.id === item.id && performance.now() - last.at < 800) return;
+      openItem(item);
+    },
+    [openItem],
   );
 
   // A Year tile scrolls Months to that year; a Month tile anchors Days to
@@ -293,38 +327,12 @@ export default function MobileLibrary({
     [view, oldestFirst],
   );
 
-  async function handleShareSelection() {
-    if (readyFiles) {
-      const outcome = await shareReadyFiles(readyFiles).catch(() => null);
-      setReadyFiles(outcome?.status === "ready" ? outcome.files : null);
-      return;
-    }
-    const toShare = items.filter((item) => selectedIds.has(item.id));
-    if (toShare.length === 0) return;
-    setSharing(true);
-    try {
-      const outcome = await shareOrDownloadAssets(
-        libraryId,
-        toShare.map((item) => ({ id: item.id, filename: item.filename, original_filename: item.original_filename })),
-      );
-      setReadyFiles(outcome.status === "ready" ? outcome.files : null);
-    } finally {
-      setSharing(false);
-    }
-  }
-
-  const zip = useZipDownload(libraryId);
-  const selectionHasHeicPhoto = useMemo(() => selectionHasHeic(items, selectedIds), [items, selectedIds]);
-
-  // One selected item downloads as the plain file; 2+ keep the archive flow.
-  async function handleDownloadSelection() {
-    const ids = [...selectedIds];
-    if (ids.length !== 1) {
-      void zip.start(ids, { forceNative: !selectionHasHeicPhoto });
-      return;
-    }
-    const item = items.find((candidate) => candidate.id === ids[0]);
-    await downloadSingleAsset(libraryId, ids[0], { asJpeg: zip.jpeg && selectionHasHeicPhoto && !item?.is_video });
+  const exportFlow = useExport(libraryId);
+  // iPhone is Share only (#507): the system share sheet saves to Photos or
+  // Files, AirDrops, messages. The HUD covers the wait; one item that is
+  // ready fast goes straight to the sheet.
+  function handleShareSelection() {
+    void exportFlow.share(items.filter((item) => selectedIds.has(item.id)));
   }
 
   // The bar's height changes with its caption, progress line and HEIC row, so
@@ -585,7 +593,8 @@ export default function MobileLibrary({
                     Select Items
                   </div>
                   <div className="mobile-library__subtitle" data-testid="header-subtitle" aria-live="polite">
-                    <span key={selectedIds.size} className="date-title__text">
+                    {/* #510: no key and no fade class -- the count updates in place. */}
+                    <span data-testid="selected-count">
                       {selectedIds.size > 0 ? `${selectedIds.size} Selected` : "None Selected"}
                     </span>
                   </div>
@@ -725,7 +734,7 @@ export default function MobileLibrary({
                       data-asset-id={hero.id}
                       loading="lazy"
                       className="mobile-library__feature-image"
-                      onClick={() => openItem(hero)}
+                      onClick={() => clickItem(hero)}
                     />
                     <div className="mobile-library__feature-caption">{row.label}</div>
                     {selectMode && <CheckBadge prefix="mobile-library" selected={selectedIds.has(hero.id)} />}
@@ -739,6 +748,7 @@ export default function MobileLibrary({
                       key={item.id}
                       className="mobile-library__cell-wrap"
                       data-selected={selectedIds.has(item.id)}
+                      data-located={flashId === item.id ? "true" : undefined}
                       style={{ width: cellSize, height: cellHeight(item) }}
                     >
                       <FadeImage
@@ -749,7 +759,7 @@ export default function MobileLibrary({
                         loading="lazy"
                         className="mobile-library__cell"
                         style={{ width: cellSize, height: cellHeight(item), objectFit: wholePhotos ? "contain" : "cover" }}
-                        onClick={() => openItem(item)}
+                        onClick={() => clickItem(item)}
                       />
                       {sharpSize !== "grid" && (
                         <SharpImage src={`/api/libraries/${libraryId}/thumb/${item.id}?size=${sharpSize}`} fit={wholePhotos ? "contain" : "cover"} />
@@ -783,47 +793,17 @@ export default function MobileLibrary({
               className="mobile-library__glass-button mobile-library__bar-button"
               aria-label="Share"
               onClick={handleShareSelection}
-              disabled={selectedIds.size === 0 || sharing}
+              disabled={selectedIds.size === 0 || exportFlow.state.phase !== "idle"}
             >
               <Icon name="share" />
             </button>
             <span className="mobile-library__select-count" aria-live="polite">
               {selectionCountLabel(items, selectedIds)}
             </span>
-            <button
-              type="button"
-              className="mobile-library__glass-button mobile-library__bar-button mobile-library__bar-button--end"
-              aria-label="Download"
-              onClick={() => void handleDownloadSelection()}
-              disabled={selectedIds.size === 0 || zip.busy}
-            >
-              <Icon name="download" />
-            </button>
           </div>
-          {selectedIds.size > 0 && zip.state.phase === "idle" && (
-            <p className="mobile-library__select-caption">
-              {selectedIds.size === 1 ? "Downloads the original file." : "Downloads all selected items in a ZIP file."}
-            </p>
-          )}
-          {readyFiles && (
-            <p className="mobile-library__select-caption" role="status">
-              Ready to share. Tap Share again.
-            </p>
-          )}
-          {(selectedIds.size > 0 || zip.state.phase !== "idle") && (
-            <ZipStatus
-              state={zip.state}
-              jpeg={zip.jpeg}
-              onJpegChange={zip.setJpeg}
-              showHeicOption={selectionHasHeicPhoto}
-              variant="row"
-            />
-          )}
         </div>
       )}
-      {zip.heicFallback && (
-        <HeicFallbackModal files={zip.heicFallback} onDownloadOriginals={zip.downloadOriginals} onClose={zip.dismissHeicFallback} />
-      )}
+      <TransferHud flow={exportFlow} layout="phone" />
       {openIndex !== null && (
         <MobileViewer
           libraryId={libraryId}
@@ -831,6 +811,7 @@ export default function MobileLibrary({
           index={openIndex}
           onIndexChange={setOpenIndex}
           onClose={() => setOpenIndex(null)}
+          fromOtherView={!!album}
           revealItem={(id) => {
             const row = findRowIndexByAsset(rows, id);
             if (row !== -1) rowVirtualizer.scrollToIndex(row, { align: "auto" });

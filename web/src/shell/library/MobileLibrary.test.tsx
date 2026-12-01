@@ -25,6 +25,7 @@ function makeItem(id: string, date: string): AssetListItem {
 }
 
 afterEach(() => {
+  localStorage.clear();
   delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
   vi.unstubAllGlobals();
 });
@@ -471,8 +472,6 @@ describe("MobileLibrary", () => {
       ...Array.from({ length: 20 }, (_, i) => makeItem(`jan22-${i}`, `2022-01-${String(20 - i).padStart(2, "0")}T10:00:00`)),
     ];
     mockAssets(items);
-    const scrollIntoView = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoView;
 
     render(<MobileLibrary libraryId={1} />);
     await screen.findAllByRole("img");
@@ -486,11 +485,12 @@ describe("MobileLibrary", () => {
 
     expect(screen.queryByTestId("mobile-viewer")).toBeNull();
     await waitFor(() => expect(screen.getByRole("tab", { name: "Months" })).toHaveAttribute("aria-selected", "true"));
+    // Oldest on top: the drill-down lands on 2022's own first month, header
+    // and first day card, instead of the default newest-at-the-bottom position.
+    // The iPhone list is virtualized (#531), so the newest card is not mounted.
     await waitFor(() => expect(screen.getByText("January 2022")).toBeInTheDocument());
-    // Oldest on top: the drill-down lands on 2022's own first month card
-    // instead of the default newest-at-the-bottom position.
-    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
-    expect(scrollIntoView.mock.contexts[0]).toHaveAttribute("data-period-key", "2022-01-01");
+    expect(document.querySelector('[data-period-key="2022-01-01"]')).not.toBeNull();
+    expect(document.querySelector('[data-period-key="2024-05-10"]')).toBeNull();
   });
 
   it("tapping a Month card lands Days on that month's first day; a Day card opens All Photos at that day (#301)", async () => {
@@ -499,12 +499,19 @@ describe("MobileLibrary", () => {
       ...Array.from({ length: 20 }, (_, i) => makeItem(`jan22-${i}`, `2022-01-${String(20 - i).padStart(2, "0")}T10:00:00`)),
     ];
     mockAssets(items);
-    const scrollIntoView = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoView;
 
     render(<MobileLibrary libraryId={1} />);
     await screen.findAllByRole("img");
+    const scrollEl = screen.getByTestId("library-scroll");
+    // The iPhone card lists are virtualized (#531): scroll to a card to mount it.
+    const scrollListTo = (top: number) => {
+      scrollEl.scrollTop = top;
+      fireEvent.scroll(scrollEl);
+    };
     fireEvent.click(screen.getByRole("tab", { name: "Months" }));
+    // Months opens at the newest day; the oldest month is at the top.
+    await waitFor(() => expect(document.querySelector('[data-period-key="2024-05-10"]')).not.toBeNull());
+    scrollListTo(0);
     await screen.findByText("January 2022");
 
     // Months lists Day cards under month headers; a Day card goes to Days at that day.
@@ -512,13 +519,14 @@ describe("MobileLibrary", () => {
 
     expect(screen.queryByTestId("mobile-viewer")).toBeNull();
     await waitFor(() => expect(screen.getByRole("tab", { name: "Days" })).toHaveAttribute("aria-selected", "true"));
-    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
-    expect(scrollIntoView.mock.contexts[0]).toHaveAttribute("data-period-key", "2022-01-01");
+    // Days lands on that day instead of the newest one.
+    await waitFor(() => expect(document.querySelector('.period-grid--days [data-period-key="2022-01-01"]')).not.toBeNull());
+    expect(document.querySelector('.period-grid--days [data-period-key="2024-05-10"]')).toBeNull();
 
     // All Photos (oldest first, #224) scrolls so that day's photo is at the top of the viewport.
-    fireEvent.click(screen.getByText(/Jan 20, 2022/));
+    scrollListTo(scrollEl.scrollHeight);
+    fireEvent.click(await screen.findByText(/Jan 20, 2022/));
     await waitFor(() => expect(screen.getByRole("tab", { name: "All Photos" })).toHaveAttribute("aria-selected", "true"));
-    const scrollEl = screen.getByTestId("library-scroll");
     await waitFor(() => expect(getThumb("jan22-0")).toBeInTheDocument());
     // jsdom does not clamp scrollTop or fire a scroll event: put the offset where a browser would, then let the grid settle.
     await waitFor(() => {
@@ -648,10 +656,76 @@ describe("MobileLibrary", () => {
     expect(screen.queryByTestId("mobile-viewer")).toBeNull();
     expect(screen.getByText("2 Photos Selected")).toBeInTheDocument();
 
+    // One tap on Share: no dialog, the files go straight to the share sheet.
     fireEvent.click(screen.getByRole("button", { name: "Share" }));
     await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
-    expect(canShare).toHaveBeenCalledTimes(1);
+    expect(canShare).toHaveBeenCalled();
     expect(share.mock.calls[0][0].files).toHaveLength(2);
+  });
+
+  describe("opening on finger lift (iOS can send a tap's touches without its click)", () => {
+    const tapItems = () => [makeItem("a1", "2024-05-10T10:00:00"), makeItem("a2", "2024-05-09T10:00:00")];
+    const detail = (url: string) => {
+      const match = url.match(/^\/api\/libraries\/1\/assets\/([^/?]+)$/);
+      if (match) return { id: match[1], filename: `${match[1]}.jpg`, original_filename: `${match[1]}.jpg`, date_created: "2024-05-10T10:00:00", width: 100, height: 100, people: [], albums: [] };
+      return undefined;
+    };
+    const tile = async (id: string) =>
+      (await screen.findAllByRole("img")).find((img) => img.getAttribute("data-asset-id") === id) as HTMLImageElement;
+    const lift = (img: HTMLElement, from: [number, number], to: [number, number] = from) => {
+      fireEvent.touchStart(img, { touches: [{ clientX: from[0], clientY: from[1] }] });
+      if (to !== from) fireEvent.touchMove(img, { touches: [{ clientX: to[0], clientY: to[1] }] });
+      fireEvent.touchEnd(img, { touches: [], changedTouches: [{ clientX: to[0], clientY: to[1] }] });
+    };
+
+    it("opens the tapped photo when the finger lifts, with no click at all", async () => {
+      mockLibraryFetch(tapItems(), detail);
+      render(<MobileLibrary libraryId={1} />);
+      lift(await tile("a2"), [40, 40], [41, 42]);
+      expect((await screen.findByTestId("mobile-viewer")).querySelector("img")?.getAttribute("src")).toContain("a2");
+    });
+
+    it("does not open on a touch that moved: that was a scroll", async () => {
+      mockLibraryFetch(tapItems(), detail);
+      render(<MobileLibrary libraryId={1} />);
+      lift(await tile("a2"), [40, 40], [40, 90]);
+      expect(screen.queryByTestId("mobile-viewer")).toBeNull();
+    });
+
+    it("acts once in Select mode when the click still follows the lifted tap", async () => {
+      mockLibraryFetch(tapItems(), detail);
+      render(<MobileLibrary libraryId={1} />);
+      await screen.findAllByRole("img");
+      fireEvent.click(screen.getByText("Select"));
+      const a1 = await tile("a1");
+      // Swipe-to-select looks up the tile under the finger; jsdom has no hit testing.
+      Object.defineProperty(document, "elementFromPoint", { value: () => a1, configurable: true });
+      try {
+        lift(a1, [40, 40]);
+        fireEvent.click(a1);
+      } finally {
+        delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+      }
+      expect(screen.queryByTestId("mobile-viewer")).toBeNull();
+      expect(screen.getByText(/^1 Photo Selected$/)).toBeInTheDocument();
+    });
+
+    it("leaves a short Select-mode swipe to swipe-select: the tile stays selected", async () => {
+      mockLibraryFetch(tapItems(), detail);
+      render(<MobileLibrary libraryId={1} />);
+      await screen.findAllByRole("img");
+      fireEvent.click(screen.getByText("Select"));
+      const a1 = await tile("a1");
+      Object.defineProperty(document, "elementFromPoint", { value: () => a1, configurable: true });
+      try {
+        // 8 px sideways: past swipe-select's start, still inside the tap slop.
+        lift(a1, [40, 40], [48, 40]);
+      } finally {
+        delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+      }
+      expect(screen.queryByTestId("mobile-viewer")).toBeNull();
+      expect(screen.getByText(/^1 Photo Selected$/)).toBeInTheDocument();
+    });
   });
 
   it("has no × deselect button next to the count on mobile; Cancel exits Select mode", async () => {
@@ -690,29 +764,8 @@ describe("MobileLibrary", () => {
     expect(container.querySelector('.mobile-library__cell-wrap[data-selected="true"]')).not.toBeNull();
   });
 
-  it("offers HEIC as JPEG only once a HEIC photo is selected (#254)", async () => {
-    const items = [
-      { ...makeItem("a1", "2024-05-10T10:00:00"), is_heic: false },
-      { ...makeItem("a2", "2024-05-09T10:00:00"), is_heic: true },
-    ];
-    mockAssets(items);
-
-    render(<MobileLibrary libraryId={1} />);
-    await screen.findAllByRole("img");
-    fireEvent.click(screen.getByRole("tab", { name: "All Photos" }));
-    const images = await screen.findAllByRole("img");
-    fireEvent.click(screen.getByText("Select"));
-    const image = (id: string) => images.find((img) => img.getAttribute("src")?.includes(`/thumb/${id}?`)) as HTMLImageElement;
-
-    fireEvent.click(image("a1"));
-    expect(screen.getByTestId("zip-status")).toBeInTheDocument();
-    expect(screen.queryByLabelText("HEIC as JPEG")).toBeNull();
-
-    fireEvent.click(image("a2"));
-    expect(screen.getByLabelText("HEIC as JPEG")).toBeInTheDocument();
-  });
-
-  it("lays the select bar out like Photos: Share left, count centred, Download right (#259)", async () => {
+  it("the select bar is Share only: Share left, count centred, no Download, no HEIC switch, no caption (#507)", async () => {
+    localStorage.setItem("photos-viewer:download-as-zip", "1");
     const items = [
       { ...makeItem("a1", "2024-05-10T10:00:00"), is_heic: true },
       { ...makeItem("v1", "2024-05-09T10:00:00"), is_video: true },
@@ -727,74 +780,60 @@ describe("MobileLibrary", () => {
 
     const bar = screen.getByTestId("select-bar");
     const row = bar.querySelector(".mobile-library__select-row")!;
-    const [share, count, download] = [...row.children];
+    const [share, count] = [...row.children];
+    expect(row.children).toHaveLength(2);
     expect(share).toBe(screen.getByRole("button", { name: "Share" }));
     expect(count).toHaveTextContent("Select Items");
-    expect(download).toBe(screen.getByRole("button", { name: "Download" }));
-    expect(screen.queryByRole("button", { name: "Zip" })).toBeNull();
     expect(share).toBeDisabled();
-    expect(download).toBeDisabled();
 
     fireEvent.click(image("a1"));
     expect(count).toHaveTextContent("1 Photo Selected");
-    expect(bar).toHaveTextContent("Downloads the original file.");
-    // The HEIC option is a whole-row switch, not a small checkbox.
-    const option = screen.getByRole("switch", { name: "HEIC as JPEG" });
-    expect(option.closest("label")).toHaveClass("zip-status__option--row");
-
     fireEvent.click(image("v1"));
     expect(count).toHaveTextContent("2 Items Selected");
-    expect(bar).toHaveTextContent("Downloads all selected items in a ZIP file.");
     expect(share).toBeEnabled();
-    expect(download).toBeEnabled();
+
+    expect(within(bar).queryByRole("button", { name: /Download/ })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "HEIC as JPEG" })).toBeNull();
+    expect(screen.queryByTestId("zip-status")).toBeNull();
+    expect(bar).not.toHaveTextContent(/Downloads/);
   });
 
-  it("downloads a single selected item as the plain file, not an archive (#259)", async () => {
-    const items = [
-      { ...makeItem("a1", "2024-05-10T10:00:00"), is_heic: true },
-      { ...makeItem("a2", "2024-05-09T10:00:00"), is_heic: false },
-    ];
-    const fetchMock = mockAssets(items);
-    const hrefs: string[] = [];
-    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
-      hrefs.push(this.getAttribute("href") ?? "");
+  it("Share of one item downloads nothing and makes no ZIP request; Share is the only way out (#507)", async () => {
+    const items = [{ ...makeItem("a1", "2024-05-10T10:00:00"), is_heic: true }];
+    const fetchMock = mockLibraryFetch(items, (url) => {
+      if (url.startsWith("/api/libraries/1/original/")) return new Response("x", { headers: { "content-type": "image/jpeg" } });
+      if (/\/assets\/[^/?]+$/.test(url)) return { has_edited: false };
+      return undefined;
     });
+    const share = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, share, canShare: () => true });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     render(<MobileLibrary libraryId={1} />);
     await screen.findAllByRole("img");
     fireEvent.click(screen.getByRole("tab", { name: "All Photos" }));
     const images = await screen.findAllByRole("img");
     fireEvent.click(screen.getByText("Select"));
-    const image = (id: string) => images.find((img) => img.getAttribute("src")?.includes(`/thumb/${id}?`)) as HTMLImageElement;
-
-    fireEvent.click(image("a1"));
-    fireEvent.click(screen.getByRole("button", { name: "Download" }));
-    await waitFor(() => expect(hrefs).toEqual(["/api/libraries/1/original/a1?download=1"]));
-
-    fireEvent.click(screen.getByRole("switch", { name: "HEIC as JPEG" }));
-    fireEvent.click(screen.getByRole("button", { name: "Download" }));
-    await waitFor(() => expect(hrefs).toHaveLength(2));
-    expect(hrefs[1]).toBe("/api/libraries/1/original/a1?format=jpeg&download=1");
-
-    const urls = fetchMock.mock.calls.map((call) => String(call[0]));
-    expect(urls.some((url) => url.includes("/zip"))).toBe(false);
+    fireEvent.click(images[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+    // Automatic: the HEIC goes out as JPEG.
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("format=jpeg"))).toBe(true);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/zip"))).toBe(false);
+    expect(click).not.toHaveBeenCalled();
     click.mockRestore();
   });
 
-  it("styles the select bar buttons as the shared glass buttons (#371)", async () => {
+  it("styles the select bar's Share as the shared glass button (#371)", async () => {
     mockAssets([makeItem("a1", "2024-05-10T10:00:00")]);
     render(<MobileLibrary libraryId={1} />);
     await screen.findAllByRole("img");
     fireEvent.click(screen.getByRole("button", { name: "Select" }));
     const bar = screen.getByTestId("select-bar");
     const share = within(bar).getByRole("button", { name: "Share" });
-    const download = within(bar).getByRole("button", { name: "Download" });
     expect(share.className).toContain("mobile-library__glass-button");
-    expect(download.className).toContain("mobile-library__glass-button");
-    // Order in the DOM is Share, count, actions.
     const row = bar.querySelector(".mobile-library__select-row")!;
     expect(row.children[0]).toBe(share);
     expect(row.children[1].className).toContain("select-count");
-    expect(row.children[2]).toBe(download);
   });
 
   it("gives every select bar control a 44pt target (#259)", () => {
@@ -806,7 +845,6 @@ describe("MobileLibrary", () => {
     expect(rule(".mobile-library__select-row")).toMatch(/min-height: 49px/);
     expect(rule(".mobile-library__bar-button")).toMatch(/width: 44px/);
     expect(rule(".mobile-library__glass-button")).toMatch(/height: 44px/);
-    expect(rule(".zip-status__option--row")).toMatch(/min-height: 44px/);
   });
 
   it("hides the Years/Months/Days/All Photos pill in Select mode and restores it on Cancel", async () => {
@@ -839,31 +877,40 @@ describe("MobileLibrary", () => {
     expect(screen.queryByRole("button", { name: "Select" })).toBeNull();
     fireEvent.click(images[0]);
     expect(screen.getByTestId("header-subtitle")).toHaveTextContent("1 Selected");
+    // #510: the count updates in place -- same node, no fade animation class.
+    const countNode = screen.getByTestId("selected-count");
+    expect(countNode).not.toHaveClass("date-title__text");
+    fireEvent.click(images[1]);
+    expect(screen.getByTestId("selected-count")).toBe(countNode);
+    expect(countNode).toHaveTextContent("2 Selected");
+    fireEvent.click(images[1]);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByTestId("header-title")).toHaveTextContent("Library");
     // The title names the top row, the oldest photo (#224).
     expect(screen.getByTestId("header-subtitle")).toHaveTextContent("9 May 2024");
   });
 
-  it("falls back to download links per item when the Web Share API is unavailable", async () => {
+  it("over the share limit the HUD offers Save as ZIP to Files, and no Download button appears anywhere (#507)", async () => {
+    localStorage.setItem("photos-viewer:transfer-format", "original");
     const items = [makeItem("a1", "2024-05-10T10:00:00"), makeItem("a2", "2024-05-09T10:00:00")];
-    mockAssets(items);
-    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-
+    const fetchMock = mockLibraryFetch(items, (url) => {
+      if (url.endsWith("/selection-summary")) return { count: 2, photos: 2, videos: 0, total_bytes: 400 * 1024 * 1024 };
+      if (url.includes("/zip/ticket")) return { ticket: "t1", total_bytes: 10, expires_in: 60, job: null };
+      return undefined;
+    });
+    vi.stubGlobal("navigator", { ...navigator, share: vi.fn(), canShare: () => true });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     render(<MobileLibrary libraryId={1} />);
     await screen.findAllByRole("img");
     fireEvent.click(screen.getByRole("tab", { name: "All Photos" }));
-    const images = await screen.findAllByRole("img");
+    await screen.findAllByRole("img");
     fireEvent.click(screen.getByText("Select"));
-
-    const a1Image = images.find((img) => img.getAttribute("src")?.includes("/thumb/a1?")) as HTMLImageElement;
-    const a2Image = images.find((img) => img.getAttribute("src")?.includes("/thumb/a2?")) as HTMLImageElement;
-    fireEvent.click(a1Image);
-    fireEvent.click(a2Image);
-
+    const images = await screen.findAllByRole("img");
+    for (const img of images) fireEvent.click(img);
+    expect(screen.queryByRole("button", { name: /^Download/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Share" }));
-    await waitFor(() => expect(clickSpy).toHaveBeenCalledTimes(2));
-    clickSpy.mockRestore();
+    fireEvent.click(await screen.findByRole("button", { name: "Save as ZIP to Files" }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/zip/ticket"))).toBe(true));
   });
 });
 
