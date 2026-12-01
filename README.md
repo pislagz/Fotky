@@ -1,6 +1,6 @@
 <h1><img src="web/public/icons/android-chrome-512x512.png" alt="App icon" width="64" height="64" align="absmiddle">&nbsp;&nbsp;&nbsp;Apple Photos App</h1>
 
-A private, read-only web app that lets your family browse your Apple Photos libraries from an iPhone or a Mac, looking like Apple's own Photos app. It never changes your photos and never talks to the internet.
+A private, read-only browser for your Apple Photos libraries. It runs on your own machine, looks just like Apple's Photos app, and never talks to the internet, unless you choose to turn on the map, which loads OpenStreetMap tiles.
 
 ![The app on a Mac and an iPhone](docs/images/hero.png)
 
