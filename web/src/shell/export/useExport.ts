@@ -18,6 +18,7 @@ import {
   exportReducer,
   formatFor,
   IDLE,
+  doneNotice,
   SHARE_MAX_BYTES,
   shareBlockReason,
   uniqueName,
@@ -170,7 +171,8 @@ export function useExport(libraryId: number) {
         try {
           await navigator.share({ files });
           sharing.current = false;
-          close();
+          finish();
+          dispatch({ type: "notice", tone: "ok", ...doneNotice(shared.length) });
         } catch (error) {
           sharing.current = false;
           if (error instanceof DOMException && error.name === "AbortError") {
@@ -203,7 +205,8 @@ export function useExport(libraryId: number) {
     pending.then(
       () => {
         sharing.current = false;
-        close();
+        finish();
+        dispatch({ type: "notice", tone: "ok", ...doneNotice(items.length) });
       },
       (error: unknown) => {
         sharing.current = false;
@@ -228,11 +231,16 @@ export function useExport(libraryId: number) {
     if (again) void run(again.method, again.items);
   }, [release, run]);
 
+  // A result from outside the share flow (desktop Download).
+  const notify = useCallback((tone: "ok" | "error", title: string, message?: string) => {
+    dispatch({ type: "notice", tone, title, message });
+  }, []);
+
   const share = useCallback((items: ExportItem[]) => run("share", items), [run]);
   const exportToFolder = useCallback((items: ExportItem[]) => run("folder", items), [run]);
   const saveZip = useCallback((items: ExportItem[]) => run("zip", items), [run]);
 
-  return { state, share, exportToFolder, saveZip, retry, close, confirmShare, canShare: canShareFiles, canFolder: canPickDirectory };
+  return { state, notify, share, exportToFolder, saveZip, retry, close, confirmShare, canShare: canShareFiles, canFolder: canPickDirectory };
 }
 
 // `canShare` can itself throw (WebIDL conversion of the file list); that is a
