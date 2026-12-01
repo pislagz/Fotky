@@ -254,3 +254,14 @@ describe("stripNativeTooltips (#474)", () => {
     expect(document.querySelector("button")).toHaveTextContent("Hi");
   });
 });
+
+describe("WebKit truncated-text tooltip (#541)", () => {
+  it("the ellipsis span takes no pointer events and sits inside the handler wrapper", () => {
+    const css = readFileSync(join(__dirname, "shell.css"), "utf8");
+    const rule = css.match(/\.sidebar__label \{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toMatch(/pointer-events:\s*none/);
+    expect(rule).toMatch(/text-overflow:\s*ellipsis/);
+    const hit = css.match(/\.sidebar__label-hit \{([^}]*)\}/)?.[1] ?? "";
+    expect(hit).not.toMatch(/text-overflow/);
+  });
+});

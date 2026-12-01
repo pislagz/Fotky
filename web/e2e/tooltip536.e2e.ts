@@ -20,7 +20,7 @@ test("one tooltip on a long sidebar name (#536)", async ({ page }, info) => {
   const cut = await labels.evaluateAll((els) => els.map((el) => el.scrollWidth > el.clientWidth));
   const target = cut.indexOf(true);
   expect(target).toBeGreaterThanOrEqual(0);
-  const label = labels.nth(target);
+  const label = page.locator("#app-sidebar .sidebar__label-hit").nth(target);
   const full = (await label.textContent()) ?? "";
   await label.hover();
   await expect(page.locator(".sidebar-tooltip")).toHaveCount(1, { timeout: 3000 });

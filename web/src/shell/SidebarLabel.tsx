@@ -8,6 +8,13 @@ import { useEffect, useRef, useState } from "react";
 export const SIDEBAR_TOOLTIP_DELAY_MS = 1000; // macOS shows a tooltip after about a second
 const EDGE = 8;
 
+// #541: Safari/WebKit adds its own tooltip with the full text for any element
+// that has `text-overflow: ellipsis` and is cut off (HitTestResult::
+// innerTextIfTruncated), with no title attribute involved, so it showed next to
+// ours. The ellipsis span (.sidebar__label) has pointer-events: none, so the
+// hit-test lands on this wrapper (.sidebar__label-hit), which has no ellipsis.
+// The handlers are on the wrapper; the text is measured on the inner span.
+//
 // #474: one tooltip element for the whole sidebar, created on demand and
 // reused, so two can never be on screen at once (rows, folders and nested
 // albums share it). Each label closes it when the pointer is no longer over
@@ -103,7 +110,7 @@ export default function SidebarLabel({ text }: { text: string }) {
     if (!open) return;
     const off = () => hideRef.current();
     const away = (event: MouseEvent) => {
-      if (!(event.target instanceof Node) || !ref.current?.contains(event.target)) off();
+      if (!(event.target instanceof Node) || !ref.current?.parentElement?.contains(event.target)) off();
     };
     document.addEventListener("mouseover", away, true);
     window.addEventListener("scroll", off, true);
@@ -119,8 +126,7 @@ export default function SidebarLabel({ text }: { text: string }) {
 
   return (
     <span
-      ref={ref}
-      className="sidebar__label"
+      className="sidebar__label-hit"
       onMouseEnter={(event) => {
         // Touch taps fire compatibility mouse events with no mouseleave.
         if ((event.nativeEvent as PointerEvent).pointerType === "touch") return;
@@ -146,7 +152,9 @@ export default function SidebarLabel({ text }: { text: string }) {
       onMouseLeave={() => hideRef.current()}
       onMouseDown={() => hideRef.current()}
     >
-      {text}
+      <span ref={ref} className="sidebar__label">
+        {text}
+      </span>
     </span>
   );
 }
