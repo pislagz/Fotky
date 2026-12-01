@@ -41,6 +41,8 @@ export default function MobileGridHeader({
       data-scrim={nav ? undefined : "true"}
       style={nav ? undefined : ({ "--title-scrim": scrim } as CSSProperties)}
     >
+      {/* #538: the scrim is its own layer behind the header content, never an overlay on it. */}
+      {!nav && <div className="mobile-library__top-bar-bg" data-testid="top-bar-bg" aria-hidden />}
       {nav ? (
         <button type="button" className="mobile-screen__back mobile-library__back" onClick={nav.onBack}>
           <Icon name="chevron" className="mobile-screen__back-icon" />

@@ -276,7 +276,8 @@
 /* Viewer: no solid bars; floating glass buttons around the photo.        */
 /* ---------------------------------------------------------------------- */
 .shell--mobile .mobile-viewer__topbar,
-.shell--mobile .mobile-viewer__bottombar {
+.shell--mobile .mobile-viewer__bottombar,
+.shell--mobile .mobile-viewer__bar-bg {
   background: transparent;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
