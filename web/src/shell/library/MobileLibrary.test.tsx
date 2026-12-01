@@ -568,6 +568,67 @@ describe("MobileLibrary", () => {
     await waitFor(() => expect(scrollEl.scrollTop).toBe(scrollEl.scrollHeight));
   });
 
+  describe("returning to the Library tab and the newest-photos glide (#550)", () => {
+    const manyItems = Array.from({ length: 60 }, (_, i) => makeItem(`p${i}`, `2024-05-${String(30 - (i % 30)).padStart(2, "0")}T10:00:00`));
+
+    async function renderGrid() {
+      mockAssets(manyItems);
+      const view = render(<MobileLibrary libraryId={1} resetSignal={0} active />);
+      await screen.findAllByRole("img");
+      const scrollEl = screen.getByTestId("library-scroll");
+      await waitFor(() => expect(scrollEl.scrollTop).toBe(scrollEl.scrollHeight));
+      return { ...view, scrollEl };
+    }
+    const scrollTo = (el: HTMLElement, top: number) => {
+      el.scrollTop = top;
+      fireEvent.scroll(el);
+    };
+
+    it("comes back exactly where the user last was after another tab", async () => {
+      const { rerender, scrollEl } = await renderGrid();
+      scrollTo(scrollEl, 5000);
+      rerender(<MobileLibrary libraryId={1} resetSignal={0} active={false} />);
+      scrollEl.scrollTop = 0; // a hidden scroller loses its offset
+      fireEvent.scroll(scrollEl);
+      rerender(<MobileLibrary libraryId={1} resetSignal={0} active />);
+      expect(scrollEl.scrollTop).toBe(5000);
+    });
+
+    it("never returns to a position from before a jump to the newest photos", async () => {
+      const { rerender, scrollEl } = await renderGrid();
+      scrollTo(scrollEl, 5000);
+      rerender(<MobileLibrary libraryId={1} resetSignal={1} active />);
+      await waitFor(() => expect(scrollEl.scrollTop).toBe(scrollEl.scrollHeight));
+      rerender(<MobileLibrary libraryId={1} resetSignal={1} active={false} />);
+      scrollEl.scrollTop = 0;
+      fireEvent.scroll(scrollEl);
+      rerender(<MobileLibrary libraryId={1} resetSignal={1} active />);
+      expect(scrollEl.scrollTop).toBeGreaterThanOrEqual(scrollEl.scrollHeight - scrollEl.clientHeight);
+    });
+
+    it("glides the last screenful to the newest photos on a Library re-tap", async () => {
+      const { rerender, scrollEl } = await renderGrid();
+      const glide = vi.fn();
+      scrollEl.scrollTo = glide as unknown as typeof scrollEl.scrollTo;
+      scrollTo(scrollEl, 5000);
+      rerender(<MobileLibrary libraryId={1} resetSignal={1} active />);
+      expect(glide).toHaveBeenCalledWith({ top: scrollEl.scrollHeight, behavior: "smooth" });
+      // A huge distance: start one screenful above the end, not 5000 px away.
+      expect(scrollEl.scrollTop).toBe(scrollEl.scrollHeight - 2 * scrollEl.clientHeight);
+    });
+
+    it("jumps instantly under Reduce Motion", async () => {
+      vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce"), media: query, addEventListener() {}, removeEventListener() {} }));
+      const { rerender, scrollEl } = await renderGrid();
+      const glide = vi.fn();
+      scrollEl.scrollTo = glide as unknown as typeof scrollEl.scrollTo;
+      scrollTo(scrollEl, 5000);
+      rerender(<MobileLibrary libraryId={1} resetSignal={1} active />);
+      expect(glide).not.toHaveBeenCalled();
+      expect(scrollEl.scrollTop).toBe(scrollEl.scrollHeight);
+    });
+  });
+
   it("opens the Viewer on initialAssetId (Copy Link's deep link) and reports it consumed", async () => {
     const items = [makeItem("a1", "2024-05-10T10:00:00"), makeItem("a2", "2024-05-09T10:00:00")];
     mockFetch((url) => {
