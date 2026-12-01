@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // #537: jsdom does not apply stylesheets, so assert the rules from source.
-const css = readFileSync(new URL("./shell.css", import.meta.url), "utf8");
+const css = readFileSync(join(__dirname, "shell.css"), "utf8");
 
 function rule(selector: string): string {
   const m = css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`));
