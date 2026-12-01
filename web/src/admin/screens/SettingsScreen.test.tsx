@@ -334,7 +334,7 @@ describe("SettingsScreen groups", () => {
     fireEvent.change(field, { target: { value: "" } });
     fireEvent.blur(field);
     await waitFor(() => expect(patches(fetchMock)).toEqual([{ map_tiles_pmtiles_path: null }]));
-  });
+  }, 15_000); // renders the whole screen; slow CI runners took >5 s (main run on 2026-11-30)
 
   it("Check Now posts once and says when a check is already running", async () => {
     let started = true;
