@@ -581,6 +581,11 @@ _MIGRATIONS: list[list[str]] = [
     [
         "UPDATE libraries SET reindex_needed = 1 WHERE last_indexed_signature IS NOT NULL",
     ],
+    # 32 (#555): optional display name. NULL = not set; the username stays
+    # the login identifier and is never changed.
+    [
+        "ALTER TABLE users ADD COLUMN display_name TEXT",
+    ],
 ]
 
 

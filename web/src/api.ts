@@ -78,6 +78,8 @@ export function dismissUpdatedNote(libraryId: number, runId: number): Promise<{ 
 
 export interface MeResponse {
   username: string;
+  // #555: optional; shown instead of the username when set.
+  display_name?: string | null;
   role: Role;
   libraries: LibrarySummary[];
   layout_override: "desktop" | "mobile" | null;
@@ -87,6 +89,16 @@ export interface MeResponse {
   avatar_version?: number | null;
   // #519: false for a passwordless account (no Hidden, no password change).
   has_password?: boolean;
+}
+
+/** The name to show for a person: the display name if set, else the username. */
+export function shownName(user: { username: string; display_name?: string | null }): string {
+  return user.display_name || user.username;
+}
+
+/** "" clears it. */
+export function setDisplayName(displayName: string): Promise<void> {
+  return mutate<void>("PUT", "/api/me/display-name", { display_name: displayName });
 }
 
 export function avatarUrl(username: string, version: number): string {
