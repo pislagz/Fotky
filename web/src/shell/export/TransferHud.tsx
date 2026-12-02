@@ -62,7 +62,7 @@ export default function TransferHud({ flow, layout }: { flow: Flow; layout: "pho
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [shown, close]);
 
-  if (!shown || state.phase === "idle") return null;
+  if (!shown || state.phase === "idle" || state.phase === "sharing") return null;
 
   const phone = layout === "phone";
   let title = "";

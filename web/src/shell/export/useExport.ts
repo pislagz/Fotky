@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import { getSelectionSummary } from "../../api";
 import { canPickDirectory, canShareFiles, pickDirectory, type DirectoryHandle } from "./capabilities";
@@ -168,6 +169,8 @@ export function useExport(libraryId: number) {
       // The share sheet itself: resolves when the user picks or dismisses.
       async function openSheet(files: File[], shared: ExportItem[]) {
         sharing.current = true;
+        // Commit the hidden HUD before the sheet opens, so it never sits under it.
+        flushSync(() => dispatch({ type: "sharing", items: shared, files }));
         try {
           await navigator.share({ files });
           sharing.current = false;
@@ -196,9 +199,11 @@ export function useExport(libraryId: number) {
     sharing.current = true;
     let pending: Promise<void>;
     try {
+      flushSync(() => dispatch({ type: "sharing", items, files }));
       pending = navigator.share({ files });
     } catch (error) {
       sharing.current = false;
+      finish();
       dispatch({ type: "error", method: "share", items, message: describeExportError(new ExportShareError(error)) });
       return;
     }
@@ -216,13 +221,15 @@ export function useExport(libraryId: number) {
           return;
         }
         if (error instanceof DOMException && error.name === "NotAllowedError") {
+          dispatch({ type: "ready", items, files });
           dispatch({ type: "hint", hint: "The browser asked for another tap. Tap Share again." });
           return;
         }
+        finish();
         dispatch({ type: "error", method: "share", items, message: describeExportError(new ExportShareError(error)) });
       },
     );
-  }, [state, close]);
+  }, [state, close, finish]);
 
   const retry = useCallback(() => {
     const again = last.current;

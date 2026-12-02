@@ -205,6 +205,68 @@ describe("iPhone HUD", () => {
     expect(screen.queryByText("Done")).toBeNull();
   });
 
+  it("the preparing HUD is gone before share() is called, and 'Done' only shows after the sheet closes", async () => {
+    let release: () => void = () => {};
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        release = () => controller.close();
+      },
+    });
+    stubServer(10, (url) => (url.includes("/original/a1") ? new Response(body, { headers: { "content-type": "image/jpeg" } }) : undefined));
+    let hudAtShare: Element | null | undefined;
+    let closeSheet: () => void = () => {};
+    const share = stubShare(
+      () =>
+        new Promise<void>((resolve) => {
+          hudAtShare = screen.queryByTestId("transfer-hud");
+          closeSheet = resolve;
+        }),
+    );
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<Harness />);
+      fireEvent.click(screen.getByText("Start"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(HUD_DELAY_MS + 100);
+      });
+      expect(screen.getByRole("status")).toHaveTextContent("Preparing 2 Items…");
+      release();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(share).toHaveBeenCalledTimes(1);
+      expect(hudAtShare).toBeNull();
+      expect(screen.queryByTestId("transfer-hud")).toBeNull();
+      closeSheet();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      expect(screen.getByTestId("transfer-hud")).toHaveTextContent("Done");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("on the tap-again path the HUD is hidden while the sheet is open, and an abort shows nothing", async () => {
+    stubServer();
+    let hudAtShare: Element | null | undefined;
+    const share = stubShare(
+      () => {
+        hudAtShare = screen.queryByTestId("transfer-hud");
+        return Promise.reject(new DOMException("cancelled", "AbortError"));
+      },
+      { userActivation: { isActive: false } },
+    );
+    render(<Harness />);
+    fireEvent.click(screen.getByText("Start"));
+    fireEvent.click(await screen.findByRole("button", { name: "Share 2 Items" }));
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(hudAtShare).toBeNull();
+    expect(screen.queryByTestId("transfer-hud")).toBeNull();
+    expect(screen.queryByText("Done")).toBeNull();
+  });
+
   it("over the file limit offers Save as ZIP to Files, which buys a ZIP ticket", async () => {
     const fetchMock = stubServer();
     const share = stubShare();

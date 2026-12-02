@@ -30,6 +30,8 @@ export type ExportState =
   | { phase: "working"; method: ExportMethod; items: ExportItem[]; fileIndex: number; fileCount: number; received: number }
   // The browser wants a fresh tap before it opens the share sheet.
   | { phase: "ready"; items: ExportItem[]; files: File[]; hint?: string }
+  // The native share sheet is open. No app HUD: it would sit under the sheet.
+  | { phase: "sharing"; items: ExportItem[]; files: File[] }
   | { phase: "blocked"; items: ExportItem[]; message: string }
   | { phase: "error"; method: ExportMethod; items: ExportItem[]; message: string }
   | { phase: "done"; method: ExportMethod; saved: number; folder?: string }
@@ -41,6 +43,7 @@ export type ExportAction =
   | { type: "progress"; fileIndex: number; received: number }
   | { type: "ready"; items: ExportItem[]; files: File[] }
   | { type: "hint"; hint: string }
+  | { type: "sharing"; items: ExportItem[]; files: File[] }
   | { type: "done"; method: ExportMethod; saved: number; folder?: string }
   | { type: "blocked"; items: ExportItem[]; message: string }
   | { type: "error"; method: ExportMethod; items: ExportItem[]; message: string }
@@ -59,6 +62,8 @@ export function exportReducer(state: ExportState, action: ExportAction): ExportS
       return { phase: "ready", items: action.items, files: action.files };
     case "hint":
       return state.phase === "ready" ? { ...state, hint: action.hint } : state;
+    case "sharing":
+      return { phase: "sharing", items: action.items, files: action.files };
     case "done":
       return { phase: "done", method: action.method, saved: action.saved, folder: action.folder };
     case "blocked":
