@@ -16,6 +16,7 @@ import logging
 import os
 import pathlib
 import sqlite3
+import time
 
 from . import search_index
 
@@ -574,6 +575,12 @@ _MIGRATIONS: list[list[str]] = [
     [
         "ALTER TABLE users ADD COLUMN show_on_profiles INTEGER NOT NULL DEFAULT 1",
     ],
+    # 32 (#543): the indexer keeps only the persons Photos' People album shows
+    # (`indexer._people_album_uuids`). An unchanged library would keep every
+    # face group until Photos next writes to it, so each re-indexes once.
+    [
+        "UPDATE libraries SET reindex_needed = 1 WHERE last_indexed_signature IS NOT NULL",
+    ],
 ]
 
 
@@ -592,6 +599,23 @@ def media_cache_dir(data_dir: str | pathlib.Path) -> pathlib.Path:
     """Where `media.get_or_generate()` writes generated thumbnails -- under
     the data dir, like `app.db` itself, and never inside a `.photoslibrary`."""
     return pathlib.Path(data_dir) / "media_cache"
+
+
+def _enable_wal(conn: sqlite3.Connection) -> None:
+    """Switch to WAL, retrying while another connection is doing the same.
+
+    Two connections opening a brand-new `app.db` at once can both try the
+    rollback-to-WAL switch; SQLite does not apply `busy_timeout` to that
+    switch, so the loser fails at once with "database is locked" (#546).
+    """
+    for attempt in range(50):
+        try:
+            conn.execute("PRAGMA journal_mode = WAL")
+            return
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc) or attempt == 49:
+                raise
+            time.sleep(0.02)
 
 
 def connect(data_dir: str | pathlib.Path) -> sqlite3.Connection:
@@ -616,7 +640,7 @@ def connect(data_dir: str | pathlib.Path) -> sqlite3.Connection:
     # transactions. The mode persists in the file, so this is a no-op after
     # the first call. NORMAL is safe in WAL (no corruption; at worst the last
     # commit is lost on power failure) and avoids an fsync per commit.
-    conn.execute("PRAGMA journal_mode = WAL")
+    _enable_wal(conn)
     conn.execute("PRAGMA synchronous = NORMAL")
     migrate(conn)
     return conn

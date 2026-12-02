@@ -247,6 +247,9 @@ export default function DesktopLibrary({
   const selectionIds = useMemo(() => (selected.size > 0 ? Array.from(selected) : null), [selected]);
   const { summary: selectionSummary, failed: selectionFailed } = useSelectionSummary(libraryId, selectionIds);
   const selectionHasEdited = (selectionSummary?.edited ?? 0) > 0;
+  // The right-click menu is for one cell, so it asks that asset's own detail
+  // whether it has an edit (#535); until that resolves the item stays hidden.
+  const { detail: contextDetail } = useAssetDetailState(libraryId, contextMenu?.id ?? null);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const cellRefs = useRef<Map<string, HTMLElement>>(new Map());
@@ -298,7 +301,7 @@ export default function DesktopLibrary({
     estimateSize: (index) => rowSize(rows[index]),
     overscan: 6,
   });
-  const { scrollToEnd: scrollToLoadedEnd } = useOldestFirstScroll({
+  const { scrollToEnd: scrollToLoadedEnd, glideOnNextEnd } = useOldestFirstScroll({
     scrollRef,
     rows,
     rowSize,
@@ -308,10 +311,12 @@ export default function DesktopLibrary({
   // The newest photos are past an anchored window: reload from the newest.
   const scrollToEnd = useCallback(
     (smooth?: boolean) => {
-      if (hasNewer) setAnchorKey(null);
-      else scrollToLoadedEnd(smooth);
+      if (hasNewer) {
+        if (smooth) glideOnNextEnd();
+        setAnchorKey(null);
+      } else scrollToLoadedEnd(smooth);
     },
-    [hasNewer, scrollToLoadedEnd],
+    [hasNewer, scrollToLoadedEnd, glideOnNextEnd],
   );
 
   // Row heights depend on the container width and column count, but the
@@ -1348,9 +1353,11 @@ export default function DesktopLibrary({
           <button type="button" role="menuitem" onClick={() => pickContext((item) => transfer.download([item]))}>
             Download
           </button>
-          <button type="button" role="menuitem" onClick={() => pickContext((item) => transfer.download([item], { unmodified: true }))}>
-            Download Unmodified Original
-          </button>
+          {contextDetail?.has_edited && (
+            <button type="button" role="menuitem" onClick={() => pickContext((item) => transfer.download([item], { unmodified: true }))}>
+              Download Unmodified Original
+            </button>
+          )}
           {transfer.caps.folder && (
             <button type="button" role="menuitem" onClick={() => pickContext((item) => void transfer.exportToFolder([item]))}>
               Export to Folder…

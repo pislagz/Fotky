@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 include = ["photos_viewer*"]
 
 [project]
-name = "photos-viewer"
+name = "fotky-server"
 version = "0.0.0"
 requires-python = ">=3.12"
 dependencies = [
@@ -34,6 +34,7 @@ dependencies = [
 dev = [
     "pytest",
     "pytest-socket",
+    "pytest-timeout",
     "httpx",
     "pyyaml",
     "ruff",
@@ -57,8 +58,11 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Body", "f
 # conftest.py also puts this directory on sys.path, so `import
 # photos_viewer` resolves even without the `pip install -e` below.
 testpaths = ["tests"]
-# The server makes zero outbound requests (see CLAUDE.md "Offline at
-# runtime"). Enforce that for the whole suite, not just test_no_network.py's
+# The server makes zero outbound requests (see docs/SPEC.md,
+# offline rules). Enforce that for the whole suite, not just test_no_network.py's
 # socket.socket.connect guard: only loopback is reachable, everything else
 # raises pytest_socket.SocketBlockedError.
 addopts = "--disable-socket --allow-hosts=127.0.0.1,::1"
+# #546: a hung test must fail with a stack dump, not block CI for hours.
+timeout = 120
+timeout_method = "thread"
