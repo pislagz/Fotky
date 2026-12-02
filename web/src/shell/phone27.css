@@ -323,23 +323,9 @@
   padding: 0 var(--space-16) var(--space-8);
 }
 
-/* Info sheet: rounder sheet corners, a 44pt round close button, Footnote
-   labels over Body values, rows at least 44pt tall. */
+/* Info: cards under the photo (the icon row sits after them in the scroll). */
 .shell--mobile .mobile-viewer__info-sheet {
-  border-radius: var(--radius-28) var(--radius-28) 0 0;
-  padding: var(--space-20) var(--space-20) calc(var(--space-20) + var(--safe-bottom));
-}
-
-.shell--mobile .mobile-viewer__info-sheet-close {
-  top: var(--space-12);
-  right: var(--space-12);
-  width: 44px;
-  height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-pill);
-  background: var(--surface-sheet-raised);
+  padding: var(--space-16) var(--space-20) var(--space-20);
 }
 
 .shell--mobile .mobile-viewer__info-rows__row {

@@ -56,15 +56,24 @@ for (const scheme of ["light", "dark"] as const) {
       const bg = await panel.evaluate((e) => getComputedStyle(e).backgroundColor);
       const fg = await panel.evaluate((e) => getComputedStyle(e).color);
       const label = desktop ? "desktop" : "iphone";
-      if (desktop) {
-        // translucent sidebar material over the viewer: just assert opaque-ish and token text
-        expect(fg).toBe(await tokenColour(page, "--color-label", "color"));
-      } else {
-        expect(bg).toBe(await tokenColour(page, "--surface-sheet", "backgroundColor"));
-        expect(fg).toBe(await tokenColour(page, "--color-on-sheet", "color"));
-        const expectBg = scheme === "light" ? "rgb(255, 255, 255)" : "rgb(28, 28, 30)";
-        expect(bg).toBe(expectBg);
-      }
+      expect(bg).toBe(await tokenColour(page, "--surface-sheet", "backgroundColor"));
+      expect(fg).toBe(await tokenColour(page, "--color-on-sheet", "color"));
+      expect(bg).toBe(scheme === "light" ? "rgb(255, 255, 255)" : "rgb(0, 0, 0)");
+      // #561 cards: light grey in light, the old dark grey in dark; badge is a grey pill.
+      const card = panel.locator(".info-card").first();
+      await expect(card).toBeVisible();
+      const cardBg = await card.evaluate((e) => getComputedStyle(e).backgroundColor);
+      expect(cardBg).toBe(await tokenColour(page, "--surface-sheet-raised", "backgroundColor"));
+      expect(cardBg).toBe(scheme === "light" ? "rgb(242, 242, 247)" : "rgb(28, 28, 30)");
+      const badge = panel.locator(".info-card__badge").first();
+      await expect(badge).toBeVisible();
+      const badgeBg = await badge.evaluate((e) => getComputedStyle(e).backgroundColor);
+      expect(badgeBg).toBe(await tokenColour(page, "--surface-sheet-badge", "backgroundColor"));
+      expect(badgeBg).toBe(scheme === "light" ? "rgb(229, 229, 234)" : "rgb(44, 44, 46)");
+      const cardKey = `${desktop ? "desktop" : "iphone"}-card`;
+      const prev = seen[cardKey + (scheme === "dark" ? "-light" : "-dark")];
+      if (prev) expect(prev.bg).not.toBe(cardBg);
+      seen[`${cardKey}-${scheme}`] = { bg: cardBg, fg: badgeBg };
       seen[`${label}-${scheme}`] = { bg, fg };
       const other = seen[`${label}-${scheme === "dark" ? "light" : "dark"}`];
       if (other) {

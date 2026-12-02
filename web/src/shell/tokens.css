@@ -88,6 +88,7 @@
   --dur-select: 120ms; /* selection dim, check, ring */
   --ease-select: ease-out;
   --dur-slide: 250ms; /* segmented pill, sheet and panel slide */
+  --dur-sheet: 300ms; /* Info sheet release / close */
   --ease-slide: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-zoom: 280ms; /* grid zoom level, viewer zoom, sidebar */
   --ease-zoom: ease-out;
@@ -200,6 +201,7 @@
   /* Surfaces that stay dark in both appearances (photo viewers and the info
      sheet over them), and the text and lines on them. */
   --surface-dark: #1c1c1e;
+  --surface-black: #000;
   --surface-dark-raised: #2c2c2e;
   --color-on-dark-secondary: rgba(255, 255, 255, 0.6);
   --color-on-dark-line: rgba(255, 255, 255, 0.15);
@@ -208,6 +210,8 @@
   /* The phone Info sheet follows the appearance (#586). */
   --surface-sheet: #fff;
   --surface-sheet-raised: #f2f2f7;
+  --surface-sheet-badge: #e5e5ea;
+  --color-on-sheet-link: var(--accent);
   --color-on-sheet: var(--color-label);
   --color-on-sheet-secondary: var(--color-label-secondary);
   --color-on-sheet-line: var(--color-hairline);
@@ -378,8 +382,10 @@
     --color-warn-bg: rgba(255, 159, 10, 0.2);
     --color-warn-text: #ffe2b0;
     --color-focus-viewer: #fff;
-    --surface-sheet: var(--surface-dark);
-    --surface-sheet-raised: var(--surface-dark-raised);
+    --surface-sheet: var(--surface-black);
+    --surface-sheet-raised: var(--surface-dark);
+    --surface-sheet-badge: var(--surface-dark-raised);
+    --color-on-sheet-link: var(--color-link-on-dark);
     --color-on-sheet: var(--color-white);
     --color-on-sheet-secondary: var(--color-on-dark-secondary);
     --color-on-sheet-line: var(--color-on-dark-line);
@@ -440,6 +446,7 @@
     --dur-chrome: 0.01ms;
     --dur-select: 0.01ms;
     --dur-slide: 0.01ms;
+    --dur-sheet: 0.01ms;
     --dur-zoom: 0.01ms;
     --dur-fade-open: 0.01ms;
     --dur-menu: 0.01ms;
