@@ -166,6 +166,8 @@ class LibrarySummary(BaseModel):
 
 class MeResponse(BaseModel):
     username: str
+    # #555: optional; clients show it instead of the username when set.
+    display_name: str | None = None
     role: Literal["admin", "user"]
     libraries: list[LibrarySummary]
     layout_override: Literal["desktop", "mobile"] | None
@@ -263,10 +265,12 @@ def read_me(
         (session["user_id"],),
     ).fetchall()
     avatar = db.execute(
-        "SELECT avatar_version FROM users WHERE id = ?", (session["user_id"],)
+        "SELECT avatar_version, display_name FROM users WHERE id = ?",
+        (session["user_id"],),
     ).fetchone()
     return MeResponse(
         username=session["username"],
+        display_name=avatar["display_name"] if avatar else None,
         avatar_version=avatar["avatar_version"] if avatar else None,
         has_password=session_auth.session_has_password(db, session),
         role=session["role"],
@@ -274,6 +278,28 @@ def read_me(
         layout_override=session["layout_override"],
         osm_consent=app_db.osm_consent(db),
     )
+
+
+class DisplayNameRequest(BaseModel):
+    display_name: session_auth.DisplayName
+
+
+@router.put(
+    "/api/me/display-name",
+    status_code=204,
+    dependencies=[Depends(session_auth.reject_cross_site_requests)],
+)
+def write_display_name(
+    payload: DisplayNameRequest,
+    session: sqlite3.Row = Depends(session_auth.require_session),
+    db: sqlite3.Connection = Depends(session_auth.get_db),
+) -> None:
+    """#555: the signed-in user's own display name; "" clears it."""
+    db.execute(
+        "UPDATE users SET display_name = ? WHERE id = ?",
+        (payload.display_name or None, session["user_id"]),
+    )
+    db.commit()
 
 
 class LayoutOverrideRequest(BaseModel):

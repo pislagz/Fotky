@@ -574,6 +574,11 @@ _MIGRATIONS: list[list[str]] = [
     [
         "ALTER TABLE users ADD COLUMN show_on_profiles INTEGER NOT NULL DEFAULT 1",
     ],
+    # 32 (#555): optional display name. NULL = not set; the username stays
+    # the login identifier and is never changed.
+    [
+        "ALTER TABLE users ADD COLUMN display_name TEXT",
+    ],
 ]
 
 

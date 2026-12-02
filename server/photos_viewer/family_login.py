@@ -37,7 +37,7 @@ class ProfilesResponse(BaseModel):
 
 def _shown_users_query() -> str:
     return (
-        "SELECT id, username, avatar_version FROM users "
+        "SELECT id, username, display_name, avatar_version FROM users "
         "WHERE disabled = 0 AND show_on_profiles = 1 ORDER BY username"
     )
 
@@ -51,7 +51,7 @@ def list_profiles(db: sqlite3.Connection = Depends(session_auth.get_db)):
         profiles=[
             Profile(
                 id=row["id"],
-                display_name=row["username"],
+                display_name=row["display_name"] or row["username"],
                 avatar_url=(
                     f"/api/auth/profiles/{row['id']}/avatar?v={row['avatar_version']}"
                     if row["avatar_version"] is not None

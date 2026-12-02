@@ -50,6 +50,8 @@ class UserUpdateRequest(BaseModel):
     # #519: True drops the password (the account becomes passwordless).
     remove_password: bool = False
     show_on_profiles: bool | None = None
+    # #555: "" or null-with-field-set clears it.
+    display_name: session_auth.DisplayName | None = None
 
     @model_validator(mode="after")
     def _password_xor_remove(self) -> UserUpdateRequest:
@@ -68,6 +70,7 @@ class UserResponse(BaseModel):
     locked: bool = False
     has_password: bool = True
     show_on_profiles: bool = True
+    display_name: str | None = None
 
 
 def _to_user_response(
@@ -86,6 +89,7 @@ def _to_user_response(
         created_at=row["created_at"],
         has_password=bool(row["password_hash"]),
         show_on_profiles=bool(row["show_on_profiles"]),
+        display_name=row["display_name"],
     )
 
 
@@ -220,6 +224,12 @@ def update_user(
             (int(payload.show_on_profiles), target["id"]),
         )
         changed_fields.append("show_on_profiles")
+    if payload.display_name is not None:
+        db.execute(
+            "UPDATE users SET display_name = ? WHERE id = ?",
+            (payload.display_name or None, target["id"]),
+        )
+        changed_fields.append("display_name")
     if payload.password is not None or payload.remove_password:
         new_hash = (
             session_auth.hash_password(payload.password)

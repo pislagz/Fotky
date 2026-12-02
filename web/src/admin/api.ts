@@ -175,6 +175,8 @@ export interface UserResponse {
   // #519 Family login.
   has_password?: boolean;
   show_on_profiles?: boolean;
+  // #555: null = not set.
+  display_name?: string | null;
 }
 
 export interface FamilyLoginSettings {
@@ -204,6 +206,8 @@ export interface UserUpdate {
   password?: string;
   remove_password?: boolean;
   show_on_profiles?: boolean;
+  // "" clears it.
+  display_name?: string;
 }
 
 export function updateUser(username: string, update: UserUpdate): Promise<UserResponse> {
