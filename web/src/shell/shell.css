@@ -1678,7 +1678,10 @@ html.has-app-height .shell--mobile {
   -webkit-backdrop-filter: var(--blur-thick);
   backdrop-filter: var(--blur-thick);
   border-right: 1px solid var(--color-hairline);
-  padding: 44px var(--space-8) var(--space-12);
+  /* #560: no top padding; the title bar overlays the scroller, which pads
+     itself below it. */
+  padding: 0 var(--space-8) var(--space-12);
+  position: relative;
   display: flex;
   flex-direction: column;
 }
@@ -1847,6 +1850,45 @@ html.has-app-height .shell--mobile {
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+  /* #560: items start below the glass title bar and scroll under it. */
+  padding-top: var(--size-toolbar-desktop);
+  scroll-padding-top: var(--size-toolbar-desktop);
+}
+
+/* #560: the scrollbar track starts at the title bar's bottom line, in line
+   with the main top bar and the grid. A fixed-height start button insets it. */
+.sidebar__scroll::-webkit-scrollbar-button:vertical:start:decrement {
+  display: block;
+  height: var(--size-toolbar-desktop);
+  background: transparent;
+}
+
+/* #560: liquid-glass title bar (macOS Sequoia sidebar). Same height token as
+   the main top bar. Overlays the scroller; transparent over nothing, tinted
+   and hairlined once list content passes beneath it. */
+.sidebar__titlebar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  height: var(--size-toolbar-desktop);
+  box-sizing: border-box;
+  pointer-events: none;
+  background: transparent;
+  border-bottom: 1px solid transparent;
+  -webkit-backdrop-filter: var(--blur-glass);
+  backdrop-filter: var(--blur-glass);
+  transition:
+    background-color var(--dur-tint) var(--ease-tint),
+    border-color var(--dur-tint) var(--ease-tint),
+    box-shadow var(--dur-tint) var(--ease-tint);
+}
+
+.sidebar--scrolled .sidebar__titlebar {
+  background: var(--material-sidebar-glass);
+  border-bottom-color: var(--color-hairline);
+  box-shadow: var(--shadow-glass-bar);
 }
 
 .sidebar .account-menu {
