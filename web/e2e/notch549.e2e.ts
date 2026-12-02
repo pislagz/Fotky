@@ -50,3 +50,17 @@ test("Choose avatar sheet stays below the notch and loads more on scroll (#549)"
   await expect(dialog.getByRole("button", { name: "Show more photos" })).toHaveCount(0);
   await page.screenshot({ path: `${SHOTS}/549-choose-avatar-notch.png` });
 });
+
+test("standalone Add Library info icon sits on the right of its button (#549)", async ({ page }, info) => {
+  await signIn(page, "/admin", ADMIN);
+  const mobile = info.project.name === "iphone" || info.project.name === "mobile";
+  if (mobile) await notch(page);
+  await page.getByRole("button", { name: "Libraries" }).first().click().catch(() => {});
+  const add = page.getByRole("button", { name: "Add Library…" });
+  await expect(add).toBeVisible();
+  const help = page.getByRole("button", { name: /adding a library/i }).first();
+  const a = (await add.boundingBox())!;
+  const h = (await help.boundingBox())!;
+  expect(h.x).toBeGreaterThanOrEqual(a.x + a.width);
+  await page.screenshot({ path: `${SHOTS}/549b-admin-info-right-${mobile ? "iphone" : "desktop"}.png` });
+});
