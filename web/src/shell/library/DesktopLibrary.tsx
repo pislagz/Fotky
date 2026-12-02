@@ -300,7 +300,7 @@ export default function DesktopLibrary({
     estimateSize: (index) => rowSize(rows[index]),
     overscan: 6,
   });
-  const { scrollToEnd: scrollToLoadedEnd } = useOldestFirstScroll({
+  const { scrollToEnd: scrollToLoadedEnd, glideOnNextEnd } = useOldestFirstScroll({
     scrollRef,
     rows,
     rowSize,
@@ -310,10 +310,12 @@ export default function DesktopLibrary({
   // The newest photos are past an anchored window: reload from the newest.
   const scrollToEnd = useCallback(
     (smooth?: boolean) => {
-      if (hasNewer) setAnchorKey(null);
-      else scrollToLoadedEnd(smooth);
+      if (hasNewer) {
+        if (smooth) glideOnNextEnd();
+        setAnchorKey(null);
+      } else scrollToLoadedEnd(smooth);
     },
-    [hasNewer, scrollToLoadedEnd],
+    [hasNewer, scrollToLoadedEnd, glideOnNextEnd],
   );
 
   // Row heights depend on the container width and column count, but the
