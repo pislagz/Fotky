@@ -1437,7 +1437,7 @@ html.has-app-height .shell--mobile {
 .login-screen--mobile {
   background: var(--color-bg-grouped);
   align-items: flex-start;
-  padding-top: 72px;
+  padding-top: calc(var(--safe-top) + 72px);
 }
 
 .login-screen--desktop {
@@ -5166,7 +5166,8 @@ html.has-app-height .shell--mobile {
   justify-content: center;
   gap: var(--space-8);
   min-height: 100%;
-  padding: var(--space-24);
+  box-sizing: border-box;
+  padding: calc(var(--safe-top) + var(--space-24)) var(--space-24) var(--space-24);
   text-align: center;
 }
 
@@ -5481,6 +5482,22 @@ html.has-app-height .shell--mobile {
   font-size: var(--font-size-subhead);
 }
 
+/* #549: on the phone this is an iOS 27 sheet: it rises from the bottom, keeps
+   its top edge below the notch, and uses the same 28pt top corners as the
+   other sheets. */
+@media (max-width: 700px) {
+  .avatar-picker {
+    align-items: flex-end;
+  }
+
+  .avatar-picker__card {
+    width: 100%;
+    max-height: calc(100dvh - var(--safe-top) - var(--space-16));
+    padding-bottom: calc(var(--space-20) + var(--safe-bottom));
+    border-radius: var(--radius-28) var(--radius-28) 0 0;
+  }
+}
+
 .avatar-picker h2 {
   margin: 0;
   font-size: var(--font-size-headline-sm);
@@ -5520,6 +5537,11 @@ html.has-app-height .shell--mobile {
   flex: 1 1 auto;
   min-height: 120px;
   overflow-y: auto;
+}
+
+.avatar-picker__sentinel {
+  grid-column: 1 / -1;
+  height: 1px;
 }
 
 .avatar-picker__thumb {
@@ -6356,7 +6378,7 @@ textarea,
 /* #519 Family login: "Who's watching?" profile screen and password step.  */
 /* ---------------------------------------------------------------------- */
 .profiles-screen {
-  padding: var(--space-24) var(--space-16);
+  padding: calc(var(--safe-top) + var(--space-24)) var(--space-16) var(--space-24);
 }
 
 .profiles {
