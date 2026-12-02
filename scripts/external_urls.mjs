@@ -1,4 +1,4 @@
-// CLAUDE.md "Offline at runtime" / docs/TASKS.md P1.21: the production web
+// The offline rule in docs/SPEC.md: the production web
 // bundle may contain the OSM tile template, the OSM copyright link, localhost
 // URLs, and nothing else external.
 //
@@ -16,7 +16,7 @@
 //    XHTML namespace URI, and the "This map requires WebGL" help link shown as
 //    text when WebGL is missing. The Playwright map test asserts the browser
 //    requests nothing but our own origin and tile.openstreetmap.org.
-// TASKS.md says "only" the two OSM URLs; these are unavoidable library
+// The offline rule says "only" the two OSM URLs; these are unavoidable library
 // strings and are flagged in the PR for a decision.
 
 import { readFileSync, readdirSync, statSync } from "node:fs";

@@ -283,6 +283,12 @@ class FixturePerson:
     asset_indexes: Sequence[int]
     # False -> an unnamed face cluster (Photos' "add name" people).
     named: bool = True
+    # The defaults make a person Photos' People album shows, the only kind the
+    # indexer keeps: `ZFACECOUNT` of at least 10, `ZTYPE` not -1 (hidden by
+    # the user) and `ZMANUALORDER` not -1 (kept out of the album).
+    face_count: int = 10
+    hidden: bool = False
+    in_album: bool = True
 
 
 def _default_assets() -> list[FixtureAsset]:
@@ -433,15 +439,19 @@ def build_library(
         for person_pk, person in enumerate(people, start=1):
             conn.execute(
                 """
-                INSERT INTO ZPERSON (Z_PK, ZPERSONUUID, ZFULLNAME, ZFACECOUNT, ZDISPLAYNAME, ZTYPE)
-                VALUES (?, ?, ?, ?, ?, 1)
+                INSERT INTO ZPERSON (
+                    Z_PK, ZPERSONUUID, ZFULLNAME, ZFACECOUNT, ZDISPLAYNAME, ZTYPE, ZMANUALORDER
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     person_pk,
                     person.uuid,
                     person.name if person.named else None,
-                    len(person.asset_indexes),
+                    person.face_count,
                     person.name if person.named else None,
+                    -1 if person.hidden else 1,
+                    1024 * person_pk if person.in_album else -1,
                 ),
             )
             first_face_pk = face_pk + 1

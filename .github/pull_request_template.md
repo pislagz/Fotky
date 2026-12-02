@@ -1,12 +1,20 @@
-## What changed
+## Summary
 
-## Side-by-side check (UI changes)
+<!-- What changed and why. -->
 
-Done only with a screenshot of our element next to the reference (iCloud Photos web for desktop, iOS Photos for iPhone), same size, light + dark.
+Closes #
 
-- [ ] Desktop: our element beside iCloud Photos web, same size, light and dark
-- [ ] iPhone: our element beside iOS Photos, same size, light and dark
+## Tests run
 
-## Tests
+- [ ] `pytest` and `ruff check .` (from `server/`)
+- [ ] `npx vitest run`, `npx tsc --noEmit`, `npm run build` (from `web/`)
+- [ ] Playwright e2e, if the UI changed
 
-- [ ] `pytest`, `ruff`, `npx vitest run`, `npx tsc --noEmit`, `npm run build`
+## Screenshots (UI changes)
+
+<!-- Before and after, iPhone and desktop, light and dark. Synthetic demo photos only. -->
+
+## Checklist
+
+- [ ] The library is still never written to, and the server makes no outbound requests
+- [ ] No real photos, libraries, `app.db` or `.env` in this PR

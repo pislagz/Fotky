@@ -594,7 +594,9 @@
     font-weight: var(--font-weight-semibold);
   }
 
+  /* #549: the section strip is the top bar; keep it below the notch. */
   html .admin-nav {
+    padding-top: calc(var(--safe-top) + var(--space-10));
     background: var(--material-bar);
     -webkit-backdrop-filter: var(--blur-bar);
     backdrop-filter: var(--blur-bar);

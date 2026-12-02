@@ -251,6 +251,7 @@ export default function MobileShell({
                 key={activeLibraryId}
                 libraryId={activeLibraryId}
                 resetSignal={libraryResetSignal}
+                active={route.tab === "library"}
                 isAdmin={me.role === "admin"}
                 initialAssetId={deepLinkAssetId}
                 onInitialAssetOpened={onDeepLinkConsumed}

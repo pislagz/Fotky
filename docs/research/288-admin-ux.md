@@ -37,7 +37,7 @@ Raw or technical: role values in lowercase code-style words; the invite list pri
 Inconsistent: role is a `<select>` in the table but the create form is a separate card; actions are four same-weight buttons; Delete is not styled as destructive.
 
 ### Access (`screens/AccessScreen.tsx`)
-A matrix: one column per library, one row per user, a checkbox in each cell, labelled `user × library` for screen readers. Fine for two or three libraries; with many libraries the table scrolls sideways (`.admin-table-wrap`). Nothing explains that an admin must assign themselves to see photos, which is a hard rule in CLAUDE.md. Admin users are not distinguished. Toggling saves immediately with no feedback.
+A matrix: one column per library, one row per user, a checkbox in each cell, labelled `user × library` for screen readers. Fine for two or three libraries; with many libraries the table scrolls sideways (`.admin-table-wrap`). Nothing explains that an admin must assign themselves to see photos, which is a hard rule of the project. Admin users are not distinguished. Toggling saves immediately with no feedback.
 
 ### Sessions (`screens/SessionsScreen.tsx`)
 Table: User, Device (`session.device ?? "unknown"`, a raw user-agent-like string), Last seen (raw `last_seen_at`), Revoke (`window.confirm`). The API also returns `created_at`, `expires_at`, `remember_me`, none shown. There is no marker for "this is your current session", so an admin can revoke themselves. No empty state.
@@ -273,9 +273,9 @@ Notes:
 - Resolve each entry with `Path.resolve()` and keep it only if it is inside the resolved root (`resolved.is_relative_to(resolved_root)`) so a symlink to elsewhere (e.g. `/libraries/x.photoslibrary -> /etc`) is skipped (or shown as "Can't be used" without a path).
 - Require suffix `.photoslibrary` and `is_dir()`; skip names starting with `.`; cap the result (e.g. 200) and sort by name.
 - The client sends no path to this endpoint, so there is nothing to traverse. If a `candidate` parameter is added to `POST`, it must be a single path component: reject `/`, `\`, `..`, NUL, and absolute values, join to the root, resolve, then re-check `is_relative_to(root)` before calling `_validate_library_path`. Return 400 with the generic message "That library is not in the libraries folder" (do not echo other filesystem state).
-- Read-only: `iterdir()` and `stat()` only, never `open()` of a database (consistent with CLAUDE.md: only `libraries.py` may open a `.photoslibrary`; the listing touches only the *parent* directory, as `_suggest_replacements` already does, but put the helper in `library_admin.py` next to it, or a new small module, not in `libraries.py`).
+- Read-only: `iterdir()` and `stat()` only, never `open()` of a database (consistent with the rule that only `libraries.py` may open a `.photoslibrary`; the listing touches only the *parent* directory, as `_suggest_replacements` already does, but put the helper in `library_admin.py` next to it, or a new small module, not in `libraries.py`).
 - Errors from `iterdir` (unmounted drive, permission) map to `root_reachable: false` so the UI can say "The libraries folder can't be read. Is the drive connected?" instead of a 500.
-- Admin only, and for non-admins the existing `require_admin` gives 403, consistent with the access-control test in CLAUDE.md. No new audit entry for listing; the add call already audits.
+- Admin only, and for non-admins the existing `require_admin` gives 403, consistent with the access-control test (server/tests/test_access_control.py). No new audit entry for listing; the add call already audits.
 - Typed-path fallback remains for installs without the variable; it keeps today's validation (resolve first, then suffix and `Photos.sqlite` checks). Should the typed path *also* be forced inside the root when a root is configured? Question 3.
 
 ### Replace dialog and PMTiles
