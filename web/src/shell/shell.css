@@ -808,7 +808,17 @@ html.has-app-height .shell--mobile {
   padding: 0 var(--space-4) var(--space-4);
 }
 
-.period-grid--phone .period-grid__header + .period-grid__month {
+/* #531: the iPhone list is virtualized with fixed row heights, mirrored in
+   PeriodCards.tsx: a month header is 14px + a 28px line + 4px, and the first
+   one, right under the large title, drops its top padding. */
+.period-grid--phone .period-grid__month {
+  box-sizing: border-box;
+  line-height: 28px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.period-grid--phone .period-grid__month--first {
   padding-top: 0;
 }
 

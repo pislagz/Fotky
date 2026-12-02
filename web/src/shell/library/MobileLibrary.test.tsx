@@ -472,8 +472,6 @@ describe("MobileLibrary", () => {
       ...Array.from({ length: 20 }, (_, i) => makeItem(`jan22-${i}`, `2022-01-${String(20 - i).padStart(2, "0")}T10:00:00`)),
     ];
     mockAssets(items);
-    const scrollIntoView = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoView;
 
     render(<MobileLibrary libraryId={1} />);
     await screen.findAllByRole("img");
@@ -487,11 +485,12 @@ describe("MobileLibrary", () => {
 
     expect(screen.queryByTestId("mobile-viewer")).toBeNull();
     await waitFor(() => expect(screen.getByRole("tab", { name: "Months" })).toHaveAttribute("aria-selected", "true"));
+    // Oldest on top: the drill-down lands on 2022's own first month, header
+    // and first day card, instead of the default newest-at-the-bottom position.
+    // The iPhone list is virtualized (#531), so the newest card is not mounted.
     await waitFor(() => expect(screen.getByText("January 2022")).toBeInTheDocument());
-    // Oldest on top: the drill-down lands on 2022's own first month card
-    // instead of the default newest-at-the-bottom position.
-    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
-    expect(scrollIntoView.mock.contexts[0]).toHaveAttribute("data-period-key", "2022-01-01");
+    expect(document.querySelector('[data-period-key="2022-01-01"]')).not.toBeNull();
+    expect(document.querySelector('[data-period-key="2024-05-10"]')).toBeNull();
   });
 
   it("tapping a Month card lands Days on that month's first day; a Day card opens All Photos at that day (#301)", async () => {
@@ -500,12 +499,19 @@ describe("MobileLibrary", () => {
       ...Array.from({ length: 20 }, (_, i) => makeItem(`jan22-${i}`, `2022-01-${String(20 - i).padStart(2, "0")}T10:00:00`)),
     ];
     mockAssets(items);
-    const scrollIntoView = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoView;
 
     render(<MobileLibrary libraryId={1} />);
     await screen.findAllByRole("img");
+    const scrollEl = screen.getByTestId("library-scroll");
+    // The iPhone card lists are virtualized (#531): scroll to a card to mount it.
+    const scrollListTo = (top: number) => {
+      scrollEl.scrollTop = top;
+      fireEvent.scroll(scrollEl);
+    };
     fireEvent.click(screen.getByRole("tab", { name: "Months" }));
+    // Months opens at the newest day; the oldest month is at the top.
+    await waitFor(() => expect(document.querySelector('[data-period-key="2024-05-10"]')).not.toBeNull());
+    scrollListTo(0);
     await screen.findByText("January 2022");
 
     // Months lists Day cards under month headers; a Day card goes to Days at that day.
@@ -513,13 +519,14 @@ describe("MobileLibrary", () => {
 
     expect(screen.queryByTestId("mobile-viewer")).toBeNull();
     await waitFor(() => expect(screen.getByRole("tab", { name: "Days" })).toHaveAttribute("aria-selected", "true"));
-    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
-    expect(scrollIntoView.mock.contexts[0]).toHaveAttribute("data-period-key", "2022-01-01");
+    // Days lands on that day instead of the newest one.
+    await waitFor(() => expect(document.querySelector('.period-grid--days [data-period-key="2022-01-01"]')).not.toBeNull());
+    expect(document.querySelector('.period-grid--days [data-period-key="2024-05-10"]')).toBeNull();
 
     // All Photos (oldest first, #224) scrolls so that day's photo is at the top of the viewport.
-    fireEvent.click(screen.getByText(/Jan 20, 2022/));
+    scrollListTo(scrollEl.scrollHeight);
+    fireEvent.click(await screen.findByText(/Jan 20, 2022/));
     await waitFor(() => expect(screen.getByRole("tab", { name: "All Photos" })).toHaveAttribute("aria-selected", "true"));
-    const scrollEl = screen.getByTestId("library-scroll");
     await waitFor(() => expect(getThumb("jan22-0")).toBeInTheDocument());
     // jsdom does not clamp scrollTop or fire a scroll event: put the offset where a browser would, then let the grid settle.
     await waitFor(() => {

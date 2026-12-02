@@ -1,8 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SummaryPeriodBucket } from "../../api";
-import PeriodCardGrid, { pickThumbSize } from "./PeriodCards";
+import PeriodCardGrid, { PHONE_CARD_HEIGHT, PHONE_FIRST_MONTH_HEIGHT, PHONE_GAP, PHONE_MONTH_HEIGHT, pickThumbSize, visibleRows } from "./PeriodCards";
 import { buildPeriodCards } from "./rows";
 
 afterEach(() => {
@@ -30,6 +30,9 @@ function renderGrid(view: "years" | "months" | "days", buckets: SummaryPeriodBuc
   const scroller = document.createElement("div");
   document.body.appendChild(scroller);
   Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 5000 });
+  // A sized viewport: the iPhone list is virtualized and renders nothing in a 0px one.
+  Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 800 });
+  scroller.getBoundingClientRect = () => ({ width: 390, height: 800, top: 0, left: 0, right: 390, bottom: 800, x: 0, y: 0, toJSON() {} }) as DOMRect;
   const scrollRef = createRef<HTMLElement>() as { current: HTMLElement | null };
   scrollRef.current = scroller;
   const onOpen = vi.fn();
@@ -166,5 +169,115 @@ describe("iPhone cards (#219)", () => {
     const { container } = renderGrid("days", DAYS);
     expect(container.querySelector(".period-card__mosaic")).toBeNull();
     expect(container.querySelector(".period-card--phone")).toBeNull();
+  });
+});
+
+describe("iPhone list is virtualized (#531)", () => {
+  // One card per day from 2015-01-01, two photos each.
+  const manyDays = (n: number): SummaryPeriodBucket[] =>
+    Array.from({ length: n }, (_, i) => ({
+      key: new Date(Date.UTC(2015, 0, 1 + i)).toISOString().slice(0, 10),
+      count: 2,
+      key_asset_ids: [`d${i}`],
+    }));
+
+  // An 800px-tall scroller whose scrollHeight follows the list, as a browser's would.
+  function renderPhoneList(view: "months" | "days", buckets: SummaryPeriodBucket[], extra: Partial<Parameters<typeof PeriodCardGrid>[0]> = {}) {
+    const scroller = document.createElement("div");
+    document.body.appendChild(scroller);
+    // The library's top inset (padding under the floating title); jsdom computes no padding.
+    const realStyle = globalThis.getComputedStyle.bind(globalThis);
+    vi.spyOn(globalThis, "getComputedStyle").mockImplementation((el, pseudo) =>
+      el === scroller ? ({ paddingTop: "100px" } as CSSStyleDeclaration) : realStyle(el, pseudo),
+    );
+    const listHeight = () => Number.parseFloat((scroller.querySelector(".period-grid__list") as HTMLElement | null)?.style.height ?? "0");
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: listHeight });
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 800 });
+    scroller.getBoundingClientRect = () => ({ width: 390, height: 800, top: 0, left: 0, right: 390, bottom: 800, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    const scrollRef = { current: scroller as HTMLElement | null };
+    const onOpen = vi.fn();
+    const result = render(
+      <PeriodCardGrid libraryId={1} view={view} phone cards={buildPeriodCards(buckets, "days")} scrollRef={scrollRef} onOpen={onOpen} {...extra} />,
+      { container: scroller.appendChild(document.createElement("div")) },
+    );
+    const keys = () => Array.from(result.container.querySelectorAll("[data-period-key]")).map((c) => c.getAttribute("data-period-key"));
+    return { ...result, scroller, onOpen, keys };
+  }
+
+  const dpr = Object.getOwnPropertyDescriptor(window, "devicePixelRatio");
+  const setDevicePixelRatio = (value: number) => Object.defineProperty(window, "devicePixelRatio", { configurable: true, value });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    if (dpr) Object.defineProperty(window, "devicePixelRatio", dpr);
+    else delete (window as { devicePixelRatio?: number }).devicePixelRatio;
+  });
+
+  it("visibleRows: the rows overlapping the viewport, plus three on each side", () => {
+    // Rows of 100px: row i starts at i * 100.
+    const starts = Array.from({ length: 50 }, (_, i) => i * 100);
+    // The list starts 40px into the scroller; rows 10..15 overlap [1000, 1550).
+    expect(visibleRows(starts, 1040, 550, 40)).toEqual([7, 18]);
+    expect(visibleRows(starts, 0, 550, 40)).toEqual([0, 8]);
+    expect(visibleRows(starts, 999_999, 550, 40)).toEqual([46, 49]);
+    expect(visibleRows([], 0, 550, 40)).toEqual([0, -1]);
+  });
+
+  it("Days opens at the newest day with only the cards near the screen mounted", () => {
+    const days = manyDays(2000);
+    const { scroller, keys } = renderPhoneList("days", days);
+    expect(scroller.scrollTop).toBe(2000 * (PHONE_CARD_HEIGHT + PHONE_GAP) - PHONE_GAP);
+    expect(keys().length).toBeLessThan(15);
+    expect(keys()).toContain(days[1999].key);
+    expect(keys()).not.toContain(days[0].key);
+    expect(screen.getByTestId("period-grid-header")).toHaveTextContent("4,000 Items");
+  });
+
+  it("Months lands on the month asked for, its header just below the top inset", () => {
+    const onLanded = vi.fn();
+    const { scroller, keys } = renderPhoneList("months", manyDays(400), { landOnKey: "2015-06", onLanded });
+    // Above June: January's header (the first), four more headers, and 151 days.
+    const juneStart = PHONE_FIRST_MONTH_HEIGHT + PHONE_GAP + 4 * (PHONE_MONTH_HEIGHT + PHONE_GAP) + 151 * (PHONE_CARD_HEIGHT + PHONE_GAP);
+    // The list starts after the 100px inset, the title (0px in jsdom) and a gap;
+    // landing puts June's header just below the inset.
+    expect(scroller.scrollTop).toBe(100 + PHONE_GAP + juneStart - 100);
+    expect(onLanded).toHaveBeenCalled();
+    expect(screen.getByText("June 2015")).toBeInTheDocument();
+    expect(keys()).toContain("2015-06-01");
+    expect(keys()).not.toContain("2015-01-01");
+  });
+
+  it("marks only the first month header as first, so it sits under the title without top padding", () => {
+    const sparse = ["2015-01-05", "2015-02-07", "2015-03-01"].map((key) => ({ key, count: 1, key_asset_ids: [key] }));
+    const { container } = renderPhoneList("months", sparse, { landOnKey: "2015-01" });
+    const headers = Array.from(container.querySelectorAll("[data-testid='period-month-header']"));
+    expect(headers.map((h) => [h.textContent, h.classList.contains("period-grid__month--first")])).toEqual([
+      ["January 2015", true],
+      ["February 2015", false],
+      ["March 2015", false],
+    ]);
+  });
+
+  it("a full-width card shows grid2x at once and lays the preview over it once settled; a mosaic card never does", async () => {
+    // A 390px card at 3x needs the 1600px preview.
+    setDevicePixelRatio(3);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ width: 390, height: 230, top: 0, left: 0, right: 390, bottom: 230, x: 0, y: 0, toJSON() {} } as DOMRect);
+    const { container } = renderPhoneList("days", [
+      { key: "2024-05-10", count: 1, key_asset_ids: ["one"] },
+      { key: "2024-05-11", count: 5, key_asset_ids: ["m1", "m2", "m3"] },
+    ]);
+    const bases = Array.from(container.querySelectorAll(".period-card__image")).map((img) => img.getAttribute("src"));
+    expect(bases).toEqual(["/api/libraries/1/thumb/one?size=grid2x", "/api/libraries/1/thumb/m1?size=grid2x"]);
+    expect(container.querySelector('img[src$="size=preview"]')).toBeNull();
+    await waitFor(() => expect(container.querySelectorAll("img[data-sharp]")).toHaveLength(1));
+    expect(container.querySelector("img[data-sharp]")?.getAttribute("src")).toBe("/api/libraries/1/thumb/one?size=preview");
+  });
+
+  it("desktop cards are unchanged: one image at the measured size, no overlay", () => {
+    setDevicePixelRatio(3);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ width: 390, height: 390, top: 0, left: 0, right: 390, bottom: 390, x: 0, y: 0, toJSON() {} } as DOMRect);
+    const { container } = renderGrid("days", [{ key: "2024-05-10", count: 1, key_asset_ids: ["one"] }]);
+    expect(container.querySelector(".period-card__image")?.getAttribute("src")).toBe("/api/libraries/1/thumb/one?size=preview");
+    expect(container.querySelector("[data-sharp]")).toBeNull();
   });
 });
