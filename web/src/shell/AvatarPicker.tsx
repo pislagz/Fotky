@@ -69,6 +69,20 @@ export default function AvatarPicker({
     if (libraryId !== undefined) load(libraryId, null);
   }, [libraryId]);
 
+  // #549: "Show more photos" appended rows below the fold of a short scroll
+  // area, so it looked dead. The next page now loads as the grid scrolls to its end.
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel || !cursor || loading || loadError || libraryId === undefined) return;
+    if (typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) load(libraryId, cursor);
+    }, { root: sentinel.parentElement });
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [cursor, loading, loadError, libraryId, chosen]);
+
   const busyRef = useRef(false);
   busyRef.current = saving;
   useEffect(() => {
@@ -211,6 +225,7 @@ export default function AvatarPicker({
                   <img src={`/api/libraries/${libraryId}/thumb/${item.id}?size=grid`} alt="" loading="lazy" />
                 </button>
               ))}
+              <div ref={sentinelRef} className="avatar-picker__sentinel" aria-hidden="true" />
             </div>
             {loadError && (
               <p role="alert" className="avatar-picker__error">
@@ -222,11 +237,6 @@ export default function AvatarPicker({
               <button type="button" onClick={onClose}>
                 Cancel
               </button>
-              {cursor && (
-                <button type="button" disabled={loading} onClick={() => libraryId !== undefined && load(libraryId, cursor)}>
-                  Show more photos
-                </button>
-              )}
             </div>
           </>
         ) : (

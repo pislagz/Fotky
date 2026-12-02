@@ -483,8 +483,8 @@ export default function DesktopShell({
           if (narrow && (event.target as Element).closest(".sidebar__item:not(:disabled)")) setOverlayOpen(false);
         }}
       >
-        <div className="sidebar__titlebar" aria-hidden="true" data-testid="sidebar-titlebar" />
         <div className="sidebar__scroll" ref={scrollRef} onScroll={updateUnderFooter}>
+        <div className="sidebar__titlebar" aria-hidden="true" data-testid="sidebar-titlebar" />
           <nav aria-label="Sections">
             <SidebarSection title="Photos">
               <ul>{PHOTOS_SECTION.map(renderItem)}</ul>

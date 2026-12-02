@@ -103,24 +103,23 @@ function formatShortMonth(key: string): string {
   });
 }
 
+// #531: one shared formatter per pattern. `toLocaleDateString` with options
+// builds a new Intl.DateTimeFormat on every call, and Days formats every day
+// of the library twice whenever the view opens.
+const DAY_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const DAY_LABEL_WITH_YEAR = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "UTC" });
+
 // "May 12" for the current year, "May 12, 2022" otherwise (Apple Photos).
 function formatDayCardLabel(key: string, currentYear: number): string {
   const [year, month, day] = key.split("-").map(Number);
-  return new Date(Date.UTC(year, (month || 1) - 1, day || 1)).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    ...(year === currentYear ? {} : { year: "numeric" }),
-    timeZone: "UTC",
-  });
+  return (year === currentYear ? DAY_LABEL : DAY_LABEL_WITH_YEAR).format(new Date(Date.UTC(year, (month || 1) - 1, day || 1)));
 }
 
 // "Saturday", the iPhone Day card title when no place name is known (#219).
 function formatWeekday(key: string): string {
   const [year, month, day] = key.split("-").map(Number);
-  return new Date(Date.UTC(year, (month || 1) - 1, day || 1)).toLocaleDateString("en-US", {
-    weekday: "long",
-    timeZone: "UTC",
-  });
+  return WEEKDAY.format(new Date(Date.UTC(year, (month || 1) - 1, day || 1)));
 }
 
 // "May 2024", the month header above a month's Day cards on iPhone (#219).

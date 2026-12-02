@@ -38,21 +38,17 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1000, height: 800 }])
     };
     expect(Math.abs((await bottom(bar)) - (await bottom(toolbar)))).toBeLessThanOrEqual(1);
 
-    // The track starts at the bar's bottom line (inset button) while the
-    // scroller itself pads its content below the bar.
-    const inset = await scroller.evaluate((e) => ({
-      // Pseudo-element scrollbar styles are not queryable via getComputedStyle.
-      btn: (() => {
-        for (const sheet of Array.from(document.styleSheets))
-          for (const r of Array.from(sheet.cssRules))
-            if (r instanceof CSSStyleRule && r.selectorText.includes(".sidebar__scroll::-webkit-scrollbar-button")) return r.style.height;
-        return "";
-      })(),
-      pad: parseFloat(getComputedStyle(e).paddingTop),
+    // The bar is the scroller's own sticky first row, so the scrollbar (which
+    // belongs to the scroller) spans the full height and is drawn above it.
+    const sb = await scroller.evaluate((e) => ({
+      inside: !!e.querySelector(":scope > .sidebar__titlebar"),
+      sticky: getComputedStyle(e.querySelector(".sidebar__titlebar")!).position,
+      top: e.getBoundingClientRect().top,
+      asideTop: e.closest("aside")!.getBoundingClientRect().top,
     }));
-    const barH = (await bar.boundingBox())!.height;
-    expect(inset.pad).toBeGreaterThanOrEqual(barH);
-    expect(inset.btn).toBe("var(--size-toolbar-desktop)");
+    expect(sb.inside).toBe(true);
+    expect(sb.sticky).toBe("sticky");
+    expect(sb.top).toBe(sb.asideTop);
     const first = (await aside.locator(".sidebar__item").first().boundingBox())!;
     expect(first.y).toBeGreaterThanOrEqual((await bottom(bar)) - 1);
 

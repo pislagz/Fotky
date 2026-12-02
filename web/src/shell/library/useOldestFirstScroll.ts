@@ -46,6 +46,27 @@ export function compensatedScrollTop(
 
 export interface OldestFirstScroll {
   scrollToEnd: (smooth?: boolean) => void;
+  // The next time the list is (re)loaded and lands on its end, glide the last
+  // screenful instead of jumping (#550: the newest photos had to be reloaded).
+  glideOnNextEnd: () => void;
+}
+
+export function prefersReducedMotion(): boolean {
+  return typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+}
+
+// #550: like iOS Photos, a jump to the newest end is seen. Far away, jump to
+// one screenful above the end and glide the rest, so the motion stays short
+// however long the library is. Instant under Reduce Motion.
+export function glideToEnd(element: HTMLElement) {
+  if (prefersReducedMotion() || !element.scrollTo) {
+    element.scrollTop = element.scrollHeight;
+    return;
+  }
+  const page = element.clientHeight;
+  const end = element.scrollHeight - page;
+  if (end - element.scrollTop > page) element.scrollTop = Math.max(0, end - page);
+  element.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
 }
 
 // `rows` run oldest to newest. `ready` is false while the grid has no width or
@@ -58,6 +79,7 @@ export function useOldestFirstScroll({
   rowSize,
   ready,
   holdEnd = false,
+  savedTop,
 }: {
   scrollRef: RefObject<HTMLElement | null>;
   rows: LibraryRow[];
@@ -66,9 +88,13 @@ export function useOldestFirstScroll({
   // Landing on a period: skip the first jump to the end; the landing scroll
   // places the grid, and two jumps would flash the wrong date in the title.
   holdEnd?: boolean;
+  // #550: the offset to return to while the grid is hidden. Older rows that
+  // arrive meanwhile move it by the same amount as they would the live one.
+  savedTop?: RefObject<number | null>;
 }): OldestFirstScroll {
   const previousRows = useRef<LibraryRow[]>([]);
   const needsEnd = useRef(true);
+  const glideNext = useRef(false);
   const rowSizeRef = useRef(rowSize);
   rowSizeRef.current = rowSize;
 
@@ -77,12 +103,20 @@ export function useOldestFirstScroll({
     previousRows.current = rows;
     const element = scrollRef.current;
     if (!ready || !element || rows.length === 0) {
+      const saved = savedTop?.current;
+      if (saved != null && previous.length > 0 && rows.length > 0 && lastItemId(previous[previous.length - 1]) === lastItemId(rows[rows.length - 1]) && firstItemId(previous[0]) !== firstItemId(rows[0])) {
+        (savedTop as { current: number | null }).current = compensatedScrollTop(saved, previous, rows, rowSizeRef.current);
+      }
       needsEnd.current = true;
       return;
     }
     if (needsEnd.current) {
       needsEnd.current = false;
-      if (!holdEnd) element.scrollTop = element.scrollHeight;
+      if (!holdEnd) {
+        if (glideNext.current) glideToEnd(element);
+        else element.scrollTop = element.scrollHeight;
+      }
+      glideNext.current = false;
       return;
     }
     if (previous.length === 0) return;
@@ -96,14 +130,16 @@ export function useOldestFirstScroll({
     (smooth = false) => {
       const element = scrollRef.current;
       if (!element) return;
-      const reduce = smooth && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-      if (smooth && !reduce && element.scrollTo) element.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
+      if (smooth) glideToEnd(element);
       else element.scrollTop = element.scrollHeight;
     },
     [scrollRef],
   );
+  const glideOnNextEnd = useCallback(() => {
+    glideNext.current = true;
+  }, []);
 
-  return useMemo(() => ({ scrollToEnd }), [scrollToEnd]);
+  return useMemo(() => ({ scrollToEnd, glideOnNextEnd }), [scrollToEnd, glideOnNextEnd]);
 }
 
 // The Viewer's position by asset id, so older pages added on top (which shift

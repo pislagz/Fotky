@@ -296,10 +296,19 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
       clearTapTimer();
     } else {
       // The tap is recorded in onTouchEnd, and only if this touch was one (#437).
-      // Apple Photos' press-and-hold "Show Original" (P1.17b fix round):
-      // only armed for an edited asset, and cleared by any subsequent
-      // touchstart/move/end so a swipe or double-tap never triggers it.
-      if (detail?.has_edited) {
+      // A Live Photo plays on press-and-hold, as in iOS Photos. Same timer as
+      // "Show Original" below, so a swipe, tap or double-tap across a Live
+      // Photo pages/zooms instead of starting playback. A Live Photo takes
+      // the hold even when it is also edited, as iOS Photos does.
+      if (media.isLivePhoto) {
+        longPressTimer.current = window.setTimeout(() => {
+          state.longPressed = true;
+          media.startLive();
+        }, LONG_PRESS_MS);
+      } else if (detail?.has_edited) {
+        // Apple Photos' press-and-hold "Show Original" (P1.17b fix round):
+        // only armed for an edited asset, and cleared by any subsequent
+        // touchstart/move/end so a swipe or double-tap never triggers it.
         longPressTimer.current = window.setTimeout(() => {
           state.longPressed = true;
           media.startShowOriginal();
@@ -375,6 +384,7 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
   function onTouchEnd(event: TouchEvent) {
     clearLongPress();
     media.stopShowOriginal();
+    media.stopLive();
     const state = gesture.current;
     if (event.touches.length > 0) {
       if (state.mode === "pinch") {
@@ -631,31 +641,41 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
         ) : media.isLivePhoto ? (
           <div
             className="mobile-viewer__media-wrap"
-            onPointerDown={() => media.startLive()}
-            onPointerUp={() => media.stopLive()}
-            onPointerCancel={() => media.stopLive()}
+            // Touch plays on press-and-hold from the stage's touch handlers;
+            // only a mouse (the phone layout in a desktop browser) plays on press.
+            onPointerDown={(event) => {
+              if (event.pointerType === "mouse") media.startLive();
+            }}
+            onPointerUp={(event) => {
+              if (event.pointerType === "mouse") media.stopLive();
+            }}
+            onPointerCancel={(event) => {
+              if (event.pointerType === "mouse") media.stopLive();
+            }}
           >
-            {media.livePlaying ? (
+            {/* The still stays mounted under the playing video: swapping out the
+                element a finger went down on stops iOS from delivering the rest
+                of that touch to the stage, so the release and any drag were lost. */}
+            <ViewerStill
+              imgClassName="mobile-viewer__media"
+              stillSrc={stillSrc}
+              previewSrc={media.previewSrc}
+              placeholderSrc={gridThumbUrl(libraryId, item.id)}
+              isFull={isFull}
+              alt={alt}
+              transform={zoomStyle}
+              onLoad={media.onPreviewLoaded}
+              onError={stillOnError}
+            />
+            {media.livePlaying && (
               <video
-                className="mobile-viewer__media"
+                className="mobile-viewer__media mobile-viewer__live-video"
                 src={media.liveVideoSrc}
                 autoPlay
                 muted
                 loop
                 playsInline
                 data-testid="viewer-live-video"
-              />
-            ) : (
-              <ViewerStill
-                imgClassName="mobile-viewer__media"
-                stillSrc={stillSrc}
-                previewSrc={media.previewSrc}
-                placeholderSrc={gridThumbUrl(libraryId, item.id)}
-                isFull={isFull}
-                alt={alt}
-                transform={zoomStyle}
-                onLoad={media.onPreviewLoaded}
-                onError={stillOnError}
               />
             )}
             <Icon name="livephoto" size={18} className="mobile-viewer__live-badge" />
