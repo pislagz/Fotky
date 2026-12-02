@@ -1787,8 +1787,8 @@ html.has-app-height .shell--mobile {
   backdrop-filter: var(--blur-thick);
   border-right: 1px solid var(--color-hairline);
   /* #560: no top padding; the title bar overlays the scroller, which pads
-     itself below it. */
-  padding: 0 var(--space-8) var(--space-12);
+     itself below it. #537: no side padding either, so the scrollbar hugs the edge. */
+  padding: 0 0 var(--space-12);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -1968,7 +1968,8 @@ html.has-app-height .shell--mobile {
   overflow-x: hidden;
   overflow-y: auto;
   /* #560: items start below the glass title bar and scroll under it. */
-  padding-top: var(--size-toolbar-desktop);
+  /* #537: the 8px inset lives on the content, not the sidebar. */
+  padding: var(--size-toolbar-desktop) var(--space-8) 0;
   scroll-padding-top: var(--size-toolbar-desktop);
 }
 
@@ -2011,8 +2012,13 @@ html.has-app-height .shell--mobile {
 .sidebar .account-menu {
   flex: 0 0 auto;
   margin-top: 0;
-  padding-top: var(--space-4);
+  padding: var(--space-4) var(--space-8) 0;
   border-top: 1px solid transparent;
+}
+
+/* Keep the menu popover on the same inset as before the footer got its own padding. */
+.sidebar .account-menu__popover {
+  right: var(--space-8);
 }
 
 .sidebar--footer-sep .account-menu {
@@ -4940,7 +4946,7 @@ html.has-app-height .shell--mobile {
   z-index: 20;
   flex: none;
   width: var(--sidebar-width, 220px);
-  padding: 44px var(--space-8) var(--space-12);
+  padding: 44px 0 var(--space-12);
   opacity: 1;
   border-right-width: 1px;
   transform: translateX(-100%);
@@ -4978,8 +4984,6 @@ html.has-app-height .shell--mobile {
 .shell--sidebar-collapsed .sidebar {
   flex-basis: 0;
   width: 0;
-  padding-left: 0;
-  padding-right: 0;
   opacity: 0;
   border-right-width: 0;
 }
