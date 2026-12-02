@@ -860,12 +860,14 @@ describe("DesktopLibrary", () => {
     const items = [makeItem("a1", "2024-05-10T10:00:00")];
     mockFetch((url) => {
       if (url.startsWith("/api/libraries/1/assets?")) return { items: [...items].reverse(), next_cursor: null };
+      if (url === "/api/libraries/1/assets/a1") return mockDetail("a1", { has_edited: true });
       throw new Error(`unexpected request: ${url}`);
     });
     const { container } = render(<DesktopLibrary libraryId={1} />);
     await screen.findAllByRole("img");
     fireEvent.contextMenu(cells(container)[0]);
     const menu = await screen.findByTestId("context-menu");
+    await within(menu).findByText("Download Unmodified Original");
     expect(within(menu).getAllByRole("menuitem").map((entry) => entry.textContent)).toEqual([
       "Share…",
       "Download",
@@ -890,18 +892,41 @@ describe("DesktopLibrary", () => {
     expect(within(menu).getByText("Download")).toBeInTheDocument();
   });
 
+  it("right-click hides Download Unmodified Original for an unedited photo and shows it for an edited one (#535)", async () => {
+    const items = [makeItem("a1", "2024-05-10T10:00:00"), makeItem("a2", "2024-05-11T10:00:00")];
+    mockFetch((url) => {
+      if (url.startsWith("/api/libraries/1/assets?")) return { items: [...items].reverse(), next_cursor: null };
+      const match = url.match(/^\/api\/libraries\/1\/assets\/([^/?]+)$/);
+      if (match) return mockDetail(match[1], { has_edited: match[1] === "a2" });
+      throw new Error(`unexpected request: ${url}`);
+    });
+    const { container } = render(<DesktopLibrary libraryId={1} />);
+    await screen.findAllByRole("img");
+    fireEvent.contextMenu(cells(container)[0]);
+    let menu = await screen.findByTestId("context-menu");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(within(menu).getAllByRole("menuitem").map((entry) => entry.textContent)).not.toContain("Download Unmodified Original");
+    expect(within(menu).getByText("Download")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.contextMenu(cells(container)[1]);
+    menu = await screen.findByTestId("context-menu");
+    expect(await within(menu).findByText("Download Unmodified Original")).toBeInTheDocument();
+  });
+
   it("right-click adds Export to Folder… only where showDirectoryPicker exists, and hides Share… without file sharing", async () => {
     vi.stubGlobal("navigator", { ...navigator, canShare: undefined, share: undefined });
     vi.stubGlobal("showDirectoryPicker", vi.fn());
     const items = [makeItem("a1", "2024-05-10T10:00:00")];
     mockFetch((url) => {
       if (url.startsWith("/api/libraries/1/assets?")) return { items: [...items].reverse(), next_cursor: null };
+      if (url === "/api/libraries/1/assets/a1") return mockDetail("a1", { has_edited: true });
       throw new Error(`unexpected request: ${url}`);
     });
     const { container } = render(<DesktopLibrary libraryId={1} />);
     await screen.findAllByRole("img");
     fireEvent.contextMenu(cells(container)[0]);
     const menu = await screen.findByTestId("context-menu");
+    await within(menu).findByText("Download Unmodified Original");
     expect(within(menu).getAllByRole("menuitem").map((entry) => entry.textContent)).toEqual([
       "Download",
       "Download Unmodified Original",
