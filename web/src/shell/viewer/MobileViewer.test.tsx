@@ -1094,12 +1094,11 @@ describe("MobileViewer chrome (#211, #111, #131)", () => {
     expect(rule).toContain("cursor: default");
   });
 
-  it("the filmstrip sits directly above the bottom toolbar, inside one blurred bar", () => {
+  it("the filmstrip sits directly above the bottom toolbar, inside one bar over a blur layer", () => {
     setup();
     const bar = document.querySelector(".mobile-viewer__bottombar") as HTMLElement;
-    // #538: the blur is the first child, a layer behind the content.
+    // #538: the blur layer is a sibling of the bar, not a child.
     expect([...bar.children].map((c) => c.className.split(" ")[0])).toEqual([
-      "mobile-viewer__bar-bg",
       "mobile-viewer__filmstrip",
       "mobile-viewer__icon-row",
     ]);

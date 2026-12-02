@@ -280,8 +280,7 @@
 /* Viewer: no solid bars; floating glass buttons around the photo.        */
 /* ---------------------------------------------------------------------- */
 .shell--mobile .mobile-viewer__topbar,
-.shell--mobile .mobile-viewer__bottombar,
-.shell--mobile .mobile-viewer__bar-bg {
+.shell--mobile .mobile-viewer__bottombar {
   background: transparent;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -604,9 +603,11 @@
   /* #549: the section strip is the top bar; keep it below the notch. */
   html .admin-nav {
     padding-top: calc(var(--safe-top) + var(--space-10));
-    background: var(--material-bar);
-    -webkit-backdrop-filter: var(--blur-bar);
-    backdrop-filter: var(--blur-bar);
+    /* #538: the strip is its own grid row (the page scrolls below it, never under it),
+       and it holds text and buttons, so it carries no backdrop-filter. */
+    background: var(--color-bg-grouped);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
   html .admin-main h1 {
@@ -687,13 +688,20 @@
 }
 
 /* Soft edge: grouped-background gradient plus a blur that fades out downward.
-   A real layer behind the title (z-index 0, the title is 1), not a negative-z
-   pseudo-element: Safari paints those blurs over the text (#538). */
+   A SIBLING of the bar, before it (#538): the bar fades with opacity, which would
+   make it the backdrop root and cut the blur off from the content, and nothing
+   with text may sit inside a backdrop-filter layer or share its stacking context.
+   The layer fades with its own opacity. Same height as the bar plus the overhang. */
 .shell--mobile .large-title-bar__bg {
   position: absolute;
-  inset: -24px -32px 0;
-  z-index: 0;
+  top: -24px;
+  left: -32px;
+  right: -32px;
+  z-index: 1;
+  height: calc(env(safe-area-inset-top, 0px) + 44px + var(--space-16) + 24px);
   pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-chrome) var(--ease-chrome);
   background: linear-gradient(to bottom, var(--color-bg-grouped) 45%, transparent);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
@@ -701,13 +709,15 @@
   mask-image: linear-gradient(to bottom, var(--color-black) 55%, transparent);
 }
 
+.shell--mobile .large-title-bar__bg[data-collapsed="true"] {
+  opacity: 1;
+}
+
 .shell--mobile .large-title-bar[data-collapsed="true"] {
   opacity: 1;
 }
 
 .shell--mobile .large-title-bar__title {
-  position: relative;
-  z-index: 1;
   line-height: 44px;
   font-size: var(--font-size-headline);
   font-weight: var(--font-weight-semibold);
@@ -723,7 +733,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .shell--mobile .large-title-bar {
+  .shell--mobile .large-title-bar,
+  .shell--mobile .large-title-bar__bg {
     transition: none;
   }
 }

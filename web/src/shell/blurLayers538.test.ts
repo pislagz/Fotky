@@ -24,26 +24,38 @@ describe("header blur sits under the content (#538)", () => {
     expect(blurred.map((b) => b.selector)).toEqual([]);
   });
 
-  it("the scrim and bar material live on dedicated layers", () => {
-    expect(css).toMatch(/\.mobile-library__top-bar-bg,[^{]*\{[^}]*position: absolute;[^}]*z-index: 0/);
-    expect(css).toMatch(/\.mobile-viewer__bar-bg \{[^}]*z-index: 0;[^}]*backdrop-filter/);
-    expect(css).not.toMatch(/\.mobile-library__top-bar\[data-scrim="true"\]::(before|after)/);
+  it("top material layers are siblings: absolute, no text, no pointer events, below the bar", () => {
+    expect(css).toMatch(/\.top-blur,\s*\.top-tint \{[^}]*position: absolute;[^}]*z-index: 2;[^}]*pointer-events: none/);
+    expect(css).toMatch(/\.mobile-library__top-bar \{[^}]*z-index: 3/);
+    expect(css).toMatch(/\.mobile-viewer__bar-bg \{[^}]*position: absolute;[^}]*z-index: 1;[^}]*backdrop-filter[^}]*pointer-events: none/);
+    expect(css).toMatch(/\.mobile-viewer__topbar \{\s*position: relative;\s*z-index: 2/);
+    expect(css).not.toMatch(/\.mobile-library__top-bar-bg/);
+    // No bar rule parents a layer any more.
+    expect(css).not.toMatch(/\.mobile-viewer__(top|bottom)bar > \.mobile-viewer__bar-bg/);
   });
 
-  it("header content is stacked above its layer, which takes no pointer events", () => {
-    expect(css).toMatch(/\.mobile-library__top-bar > :not\(\.mobile-library__top-bar-bg\) \{[^}]*z-index: 1/);
-    expect(css).toMatch(/\.mobile-viewer__topbar > :not\(\.mobile-viewer__bar-bg\)[^{]*\{[^}]*z-index: 1/);
-    expect(css).toMatch(/\.mobile-viewer__bar-bg \{[^}]*pointer-events: none/);
-  });
-
-  it("the Library header layer really blurs, masked, and reaches below the header", () => {
-    // Reproduces pp's iPhone report: a gradient-only layer (no blur) or one that
-    // ends at the header's bottom edge leaves the title on raw photos.
-    const layer = blocks(css).filter((b) => /^\.mobile-library__top-bar-bg$/.test(b.selector));
-    const body = layer.map((b) => b.body).join("\n");
+  it("the blur layer has the filter and mask and NO opacity or background of its own", () => {
+    const body = blocks(css).filter((b) => b.selector === ".top-blur").map((b) => b.body).join("\n");
     expect(body).toMatch(/(?<!-)backdrop-filter: var\(--blur-(medium|material|bar)\)/);
     expect(body).toMatch(/(?<!-)mask-image: linear-gradient\(to bottom,[^;]*transparent 100%\)/);
-    expect(body).toMatch(/bottom: -\d+px/);
+    expect(body).not.toMatch(/opacity|background/);
+    // ...and it reaches 28px below the bar.
+    const shared = blocks(css).filter((b) => /\.top-blur/.test(b.selector) && /height/.test(b.body)).map((b) => b.body).join("\n");
+    expect(shared).toMatch(/height: calc\(var\(--grid-top-h, \d+px\) \+ 28px\)/);
+  });
+
+  it("no bar that fades with opacity contains a backdrop-filter layer", () => {
+    // An ancestor with opacity < 1 is a backdrop root: the blur inside it sees only its own box.
+    expect(phone).not.toMatch(/\.large-title-bar > /);
+    expect(phone).toMatch(/\.large-title-bar__bg \{[^}]*opacity: 0;/);
+    expect(phone).toMatch(/\.large-title-bar__bg \{[^}]*backdrop-filter: blur\(12px\)/);
+    // The phone override that used to switch the viewer layer off is gone.
+    expect(phone).not.toMatch(/mobile-viewer__bottombar,\s*\.shell--mobile \.mobile-viewer__bar-bg/);
+  });
+
+  it("admin phone nav (text and buttons) carries no backdrop-filter", () => {
+    const nav = blocks(phone).filter((b) => /html \.admin-nav$/.test(b.selector));
+    expect(nav.map((b) => b.body).join("")).toMatch(/(?<!-)backdrop-filter: none/);
   });
 
   it("no pseudo-element carries a backdrop-filter, in any stylesheet", () => {
@@ -54,15 +66,6 @@ describe("header blur sits under the content (#538)", () => {
         .map((b) => b.selector),
     );
     expect(offenders).toEqual([]);
-  });
-
-  it("large-title bar: blur is a real layer under the title, not on the bar", () => {
-    const bar = blocks(phone).filter((b) => /\.large-title-bar(\s*,|$)/.test(b.selector));
-    expect(bar.length).toBeGreaterThan(0);
-    for (const b of bar) expect(b.body).not.toMatch(/(?<!-)backdrop-filter: (?!none)/);
-    expect(phone).toMatch(/\.large-title-bar__bg \{[^}]*z-index: 0;[^}]*pointer-events: none;[^}]*backdrop-filter: blur\(12px\)/);
-    expect(phone).toMatch(/\.large-title-bar__title \{[^}]*position: relative;[^}]*z-index: 1/);
-    expect(phone).not.toMatch(/large-title-bar::(before|after)/);
   });
 
   it("tab bar and select bar blur live on real layers under their buttons", () => {

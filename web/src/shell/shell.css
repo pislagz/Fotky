@@ -234,10 +234,7 @@ html.has-app-height .shell--mobile {
     max(var(--space-20), env(safe-area-inset-left, 0px));
 }
 
-/* #209 / #538 scrim layer: a real element behind the header content (z-index 0,
-   the content is z-index 1), so titles, dates and buttons are never under it.
-   It takes no pointer events. */
-.mobile-library__top-bar-bg,
+/* #209 / #538: desktop scrim pseudo-elements (no blur, gradient only). */
 .desktop-library__title-scrim::before,
 .desktop-library__title-scrim::after {
   content: "";
@@ -245,11 +242,6 @@ html.has-app-height .shell--mobile {
   inset: 0;
   z-index: 0;
   pointer-events: none;
-}
-
-.mobile-library__top-bar > :not(.mobile-library__top-bar-bg) {
-  position: relative;
-  z-index: 1;
 }
 
 /* A pushed grid (album, media type, person, place, #260): same box and first
@@ -296,7 +288,7 @@ html.has-app-height .shell--mobile {
   display: none;
 }
 
-.mobile-library__top-bar-bg,
+.mobile-library__top-tint,
 .desktop-library__title-scrim::after {
   background: linear-gradient(
     to bottom,
@@ -307,15 +299,34 @@ html.has-app-height .shell--mobile {
   opacity: var(--title-scrim-alpha, calc(0.45 + 0.55 * var(--title-scrim, 1)));
 }
 
-/* #538 progressive blur: the Library header layer blurs everything behind the
-   WHOLE header (status bar, title, date, buttons) and reaches 28px below it,
-   fading out through a mask so there is no visible edge. */
-.mobile-library__top-bar-bg {
-  bottom: -28px;
+/* #538 top material for the iPhone Library. TWO SIBLINGS of the header bar (in the
+   .mobile-library box, before the bar), neither an ancestor nor a child of any text:
+   .top-blur has the backdrop-filter + mask and nothing else (no opacity, no
+   background), .top-tint has the dark gradient + the scroll-linked opacity. They
+   cover the status bar, title, date and buttons and reach 28px below, fading out.
+   The bar is z-index 3, these are 2, the grid scroller is below. The bar height
+   comes from --grid-top-h (useBarHeightVar). */
+.top-blur,
+.top-tint {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  pointer-events: none;
+  height: calc(var(--grid-top-h, 120px) + 28px);
+}
+
+.top-blur {
   -webkit-backdrop-filter: var(--blur-medium);
   backdrop-filter: var(--blur-medium);
   -webkit-mask-image: linear-gradient(to bottom, var(--color-black) 0%, var(--color-black) 62%, transparent 100%);
   mask-image: linear-gradient(to bottom, var(--color-black) 0%, var(--color-black) 62%, transparent 100%);
+}
+
+.mobile-library__top-blur,
+.mobile-library__top-tint {
+  --title-scrim-alpha: calc(var(--title-scrim-floor) + (1 - var(--title-scrim-floor)) * var(--title-scrim, 1));
 }
 
 /* #423 title colour, one rule for every phone grid. Light mode: white over the
@@ -3056,41 +3067,44 @@ html.has-app-height .shell--mobile {
     visibility 0s linear var(--dur-chrome); /* motion-allow: delay, not a duration */
 }
 
-/* Blurred bar material; the safe-area insets keep the controls off the notch,
-   the Dynamic Island and the home indicator. */
+/* Blurred bar material (#538): sibling layers of the bars, direct children of the
+   viewer. The bars fade with opacity, which would cut a child layer off from the
+   photo behind it, so the layers carry their own opacity (same chrome fade) and
+   hold no text. Heights come from --viewer-top-h / --viewer-bottom-h. */
 .mobile-viewer__bar-bg {
   position: absolute;
-  inset: 0;
-  z-index: 0;
-  -webkit-mask-image: linear-gradient(to bottom, var(--color-black) 0%, var(--color-black) 65%, transparent 100%);
-  mask-image: linear-gradient(to bottom, var(--color-black) 0%, var(--color-black) 65%, transparent 100%);
+  left: 0;
+  right: 0;
+  z-index: 1;
   background: var(--material-bar);
   -webkit-backdrop-filter: var(--blur-bar);
   backdrop-filter: var(--blur-bar);
   pointer-events: none;
+  opacity: var(--viewer-chrome-alpha, 1);
+  transition: opacity var(--dur-chrome) ease-in-out;
+}
+
+.mobile-viewer__bar-bg--top {
+  top: 0;
+  height: calc(var(--viewer-top-h, 64px) + 24px);
+  -webkit-mask-image: linear-gradient(to bottom, var(--color-black) 0%, var(--color-black) 65%, transparent 100%);
+  mask-image: linear-gradient(to bottom, var(--color-black) 0%, var(--color-black) 65%, transparent 100%);
+}
+
+.mobile-viewer__bar-bg--bottom {
+  bottom: 0;
+  height: calc(var(--viewer-bottom-h, 120px) + 24px);
+  -webkit-mask-image: linear-gradient(to top, var(--color-black) 0%, var(--color-black) 65%, transparent 100%);
+  mask-image: linear-gradient(to top, var(--color-black) 0%, var(--color-black) 65%, transparent 100%);
+}
+
+.mobile-viewer.is-chrome-hidden .mobile-viewer__bar-bg {
+  opacity: 0;
 }
 
 .mobile-viewer__bottombar {
   position: relative;
   z-index: 2;
-}
-
-/* The top bar fades out downward; the bottom bar fades out upward and its layer
-   reaches 20px above it, so neither ends in a hard edge (#538). */
-.mobile-viewer__topbar > .mobile-viewer__bar-bg {
-  bottom: -24px;
-}
-
-.mobile-viewer__bottombar > .mobile-viewer__bar-bg {
-  top: -24px;
-  -webkit-mask-image: linear-gradient(to top, var(--color-black) 0%, var(--color-black) 65%, transparent 100%);
-  mask-image: linear-gradient(to top, var(--color-black) 0%, var(--color-black) 65%, transparent 100%);
-}
-
-.mobile-viewer__topbar > :not(.mobile-viewer__bar-bg),
-.mobile-viewer__bottombar > :not(.mobile-viewer__bar-bg) {
-  position: relative;
-  z-index: 1;
 }
 
 .mobile-viewer__topbar {
@@ -6054,7 +6068,7 @@ textarea,
   pointer-events: none;
 }
 
-.mobile-viewer__topbar.has-more-open > :not(.mobile-viewer__bar-bg) {
+.mobile-viewer__topbar.has-more-open > * {
   pointer-events: auto;
 }
 

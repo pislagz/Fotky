@@ -61,7 +61,7 @@ test("#538 Library header is sharp over scrolled photos", async ({ page }) => {
   await page.screenshot({ path: "e2e/screenshots/538-library-all.png" });
   // The blur layer must span the status bar through the buttons and extend below them.
   const reach = await page.evaluate(() => {
-    const bg = document.querySelector(".mobile-library__top-bar-bg") as HTMLElement;
+    const bg = document.querySelector(".top-blur") as HTMLElement;
     const r = bg.getBoundingClientRect();
     const cs = getComputedStyle(bg);
     const lowest = Math.max(
@@ -156,4 +156,110 @@ test("#538 viewer Info sheet is sharp", async ({ page }) => {
   await page.waitForTimeout(800);
   await shot(page, "sheet");
   await expectOnTop(page, '[data-testid="viewer-info-sheet"] h2, [data-testid="viewer-info-sheet"] button');
+});
+
+// Guard: in every phone view, no backdrop-filter element contains the header text or
+// buttons (a button may carry its OWN glass; that is the button, not a layer over others).
+async function noFilteredAncestors(page: Page, selectors: string[]) {
+  const bad = await page.evaluate((sels) => {
+    const out: string[] = [];
+    const filtered = (n: Element) => {
+      const cs = getComputedStyle(n);
+      return (cs.backdropFilter || cs.getPropertyValue("-webkit-backdrop-filter") || "none") !== "none";
+    };
+    for (const sel of sels) {
+      for (const el of document.querySelectorAll(sel)) {
+        if (!(el as HTMLElement).offsetParent && getComputedStyle(el).position !== "fixed") continue;
+        const own = el.closest("button, a");
+        for (let n: Element | null = el.parentElement; n && n !== document.body; n = n.parentElement) {
+          if (n === own) continue;
+          if (filtered(n)) out.push(`${sel} inside ${n.className}`);
+        }
+      }
+    }
+    return out;
+  }, selectors);
+  expect(bad).toEqual([]);
+}
+
+test("#538 guard: Library, viewer, Albums, More, Search and Admin have no filtered ancestor over header text", async ({ page }) => {
+  await signIn(page);
+  const nav = page.getByRole("navigation", { name: "Primary" });
+  const common = [".tab-bar__label"];
+  await nav.getByRole("button", { name: "Library" }).click();
+  for (const view of ["Years", "Months", "Days", "All Photos"]) {
+    await page.getByRole("tab", { name: view }).click();
+    await page.waitForTimeout(300);
+    await noFilteredAncestors(page, [
+      ...common,
+      ".mobile-library__top-bar *",
+      ".mobile-library__large-title",
+      ".mobile-library__subtitle",
+      ".mobile-library__select-button",
+    ]);
+  }
+  await page.locator(".mobile-library__scroll:visible img").first().click();
+  await expect(page.locator(".mobile-viewer__topbar")).toBeVisible();
+  await noFilteredAncestors(page, [".mobile-viewer__topbar *", ".mobile-viewer__bottombar *"]);
+  await page.getByRole("button", { name: "Close" }).click();
+  for (const name of ["Albums", "More"]) {
+    await nav.getByRole("button", { name }).click();
+    await page.waitForTimeout(300);
+    await noFilteredAncestors(page, [...common, ".large-title-bar *", ".large-title-screen__title"]);
+  }
+  await nav.getByRole("button", { name: "Search", exact: true }).click();
+  await noFilteredAncestors(page, [...common, ".search-screen *"]);
+  await page.goto("/admin");
+  await page.waitForTimeout(800);
+  await noFilteredAncestors(page, [".admin-nav *", ".admin-main h1"]);
+});
+
+// Sharpness: with only the blur layer on (tint hidden), the title's ink pixels are the
+// same whether real photos or a flat colour are behind it.
+test("#538 Library title pixels are identical with and without photos under the blur", async ({ browser }) => {
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+    colorScheme: "dark",
+  });
+  const page = await ctx.newPage();
+  await signIn(page);
+  await page.locator(".tab-bar").getByRole("button", { name: "Library" }).click();
+  await page.getByRole("tab", { name: "All Photos" }).click();
+  const scroller = page.locator(".mobile-library__scroll:visible").first();
+  await expect(async () => {
+    await scroller.evaluate((el) => (el.scrollTop = 600));
+    expect(await scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(100);
+  }).toPass({ timeout: 10000 });
+  await page.evaluate(() => document.querySelectorAll<HTMLElement>(".top-tint").forEach((e) => (e.style.display = "none")));
+  await page.waitForTimeout(500);
+  const title = page.locator(".mobile-library__large-title:visible").first();
+  const box = (await title.boundingBox())!;
+  const clip = { x: box.x, y: box.y, width: Math.min(box.width, 200), height: box.height };
+  const ink = async () => {
+    const png = await page.screenshot({ clip });
+    return await page.evaluate(async (b64) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${b64}`;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.width;
+      c.height = img.height;
+      const g = c.getContext("2d")!;
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i] > 235 && d[i + 1] > 235 && d[i + 2] > 235) n++;
+      return n;
+    }, png.toString("base64"));
+  };
+  const over = await ink();
+  await scroller.evaluate((el) => ((el as HTMLElement).style.visibility = "hidden"));
+  await page.waitForTimeout(200);
+  const flat = await ink();
+  expect(over).toBeGreaterThan(50);
+  expect(Math.abs(over - flat) / flat).toBeLessThan(0.05);
+  await ctx.close();
 });

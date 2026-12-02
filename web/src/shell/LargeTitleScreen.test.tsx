@@ -28,7 +28,11 @@ describe("LargeTitleScreen (#478)", () => {
       </LargeTitleScreen>,
     );
     const bar = container.querySelector(".large-title-bar");
-    expect(bar?.firstElementChild).toHaveClass("large-title-bar__bg");
+    const bg = container.querySelector(".large-title-bar__bg");
+    // A sibling right before the bar: not inside it (the bar fades with opacity), no text in it.
+    expect(bg?.nextElementSibling).toBe(bar);
+    expect(bar?.contains(bg)).toBe(false);
+    expect(bg?.children).toHaveLength(0);
     expect(bar?.querySelector(".large-title-bar__title")).not.toBeNull();
   });
 });
