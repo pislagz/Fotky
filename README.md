@@ -29,8 +29,8 @@ You type these commands in a **terminal** on the computer that holds your photos
 1. Download the project and go into its folder:
 
    ```bash
-   git clone https://github.com/pislagz/apple-photos-app.git
-   cd apple-photos-app
+   git clone https://github.com/pislagz/Fotky.git
+   cd Fotky
    ```
 
 2. Tell it which folder holds your `.photoslibrary` packages, then start it (the first build takes a few minutes):

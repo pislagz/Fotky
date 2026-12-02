@@ -26,7 +26,7 @@ DEFAULT_DIR = ROOT / "demo-photos"
 CREDITS = ROOT / "docs" / "images" / "CREDITS.md"
 API = "https://commons.wikimedia.org/w/api.php"
 UA = {
-    "User-Agent": "apple-photos-app-docs/1.0 (README demo images; github.com/pislagz/apple-photos-app)"
+    "User-Agent": "fotky-docs/1.0 (README demo images; github.com/pislagz/Fotky)"
 }
 
 # Commons file titles. Landscapes, animals, food, cities and nature; no portraits.
