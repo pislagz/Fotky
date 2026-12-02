@@ -32,7 +32,7 @@ def test_migration_stores_default_only_for_single_library_users(tmp_path):
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     real = app_db._MIGRATIONS
-    app_db._MIGRATIONS = real[:-1]
+    app_db._MIGRATIONS = real[:-3]  # everything before #553 (then #551, #548 follow)
     try:
         app_db.migrate(conn)
     finally:

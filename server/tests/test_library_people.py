@@ -421,6 +421,19 @@ def test_migration_32_flags_indexed_libraries_for_reindex(tmp_path):
     conn = app_db.connect(tmp_path / "data")
     try:
         conn.execute("PRAGMA user_version = 32")
+        # Undo migrations 33+ (this test replays from 32).
+        conn.execute("ALTER TABLE users DROP COLUMN default_library_id")  # 34 (#553)
+        conn.execute("ALTER TABLE users DROP COLUMN display_name")  # 33 (#555)
+        conn.execute("ALTER TABLE sessions DROP COLUMN device_name")  # 35 (#551)
+        for column in (  # 36 (#548)
+            "lens_model",
+            "focal_length",
+            "aperture",
+            "shutter_speed",
+            "iso",
+            "exposure_bias",
+        ):
+            conn.execute(f"ALTER TABLE assets DROP COLUMN {column}")
         conn.execute(
             "INSERT INTO libraries (display_name, path, last_indexed_signature) VALUES ('A', 'a', 'sig')"
         )
@@ -434,6 +447,8 @@ def test_migration_32_flags_indexed_libraries_for_reindex(tmp_path):
             for r in conn.execute("SELECT * FROM libraries")
         }
         assert flags == {"A": 1, "B": 0}
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 33
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == len(
+            app_db._MIGRATIONS
+        )
     finally:
         conn.close()
