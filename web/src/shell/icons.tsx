@@ -240,17 +240,12 @@ export const ICONS = {
       [rr(11, 11, 5.5, 5.5, 1.6), "fs"],
     ],
   },
-  // Own drawing in the spirit of icloud.and.arrow.down: an outline cloud (small
-  // left bump, large middle bump, medium right bump, tangent fillets between
-  // them) that is OPEN at the bottom centre. The down arrow starts inside the
-  // cloud and passes through that gap, so its chevron sits below the base.
+  // Save Image look (own drawing): a rounded tray open at the top, with a down
+  // arrow whose head sits inside it.
   download: {
     parts: [
-      [
-        "M7.1 12.7H4.8A3 3 0 0 1 3.53 6.98A.8.8 0 0 0 3.98 6.4A4.9 4.9 0 0 1 13.26 5.27A.8.8 0 0 0 14.1 5.74A3.5 3.5 0 1 1 14.6 12.7H12.9",
-        "s",
-      ],
-      ["M10 7.8V17.3M7.7 15L10 17.3L12.3 15", "s"],
+      ["M7 6.8H6a2.5 2.5 0 0 0-2.5 2.5v5.7A2.5 2.5 0 0 0 6 17.5h8a2.5 2.5 0 0 0 2.5-2.5V9.3A2.5 2.5 0 0 0 14 6.8h-1", "s"],
+      ["M10 2.8v9.4 M7.2 9.5l2.8 2.8 2.8-2.8", "s"],
     ],
   },
   // Photos' "Filter By": a circle with three lines of decreasing length.
@@ -421,11 +416,14 @@ export const ICONS = {
       [DOC_LINES, "k"],
     ],
   },
-  // Copy: a sheet with a second one peeking out behind it.
+  // Copy look (own drawing): two documents with folded corners, the back one
+  // peeking out behind the front one.
   copy: {
     parts: [
-      [rr(7.5, 7.5, 9, 9, 2), "s"],
-      ["M12.5 7.5V6.5a2 2 0 0 0-2-2h-5a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h1", "s"],
+      ["M5.4 7.6h3.2l2.6 2.6V15a2 2 0 0 1-2 2H5.4a2 2 0 0 1-2-2V9.6a2 2 0 0 1 2-2Z", "s"],
+      ["M8.6 7.6v1.6a1 1 0 0 0 1 1h1.6", "s"],
+      ["M7.4 5.6V4.8a2 2 0 0 1 2-2h3.2l3.4 3.4V12a2 2 0 0 1-2 2h-.8", "s"],
+      ["M12.6 2.8v1.8a1.6 1.6 0 0 0 1.6 1.6H16", "s"],
     ],
   },
   link: {
