@@ -1081,7 +1081,7 @@ button.admin-switch[aria-checked="true"] {
   text-align: right;
   text-align-last: right;
   text-overflow: ellipsis;
-  cursor: pointer;
+  cursor: default;
   field-sizing: content;
 }
 
@@ -1120,7 +1120,7 @@ button.admin-switch[aria-checked="true"] {
   min-height: var(--admin-control-h-touch);
   border-radius: var(--radius-card);
   background: var(--color-card);
-  cursor: pointer;
+  cursor: default;
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-regular, 400);
   text-transform: none;
