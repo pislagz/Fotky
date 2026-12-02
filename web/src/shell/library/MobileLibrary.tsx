@@ -28,6 +28,7 @@ import { fadeGhost, reducedMotion, resetLayer, scaleLayer, snapBack, tokenMs } f
 import { DEFAULT_COLUMNS, type GridColumns, levelAfter, levelIndex, ZOOM_LEVELS, stepsForScale } from "./zoomLevels";
 import { shouldKeepEndAboveBar } from "./selectBarShift";
 import { useSwipeSelect } from "./useSwipeSelect";
+import { useTouchTap } from "./useTouchTap";
 import FadeImage from "./FadeImage";
 import SharpImage from "./SharpImage";
 import { sharpSizeFor } from "./gridMetrics";
@@ -275,6 +276,27 @@ export default function MobileLibrary({
       if (index !== -1) setOpenIndex(index);
     },
     [items, selectMode, toggleSelected],
+  );
+
+  // iPhone: a tile opens when the finger lifts (useTouchTap.ts), because iOS
+  // can deliver a tap's touches without ever sending its click. If the click
+  // does come for the same tile, it is ignored for a moment so a tap never
+  // acts twice (it would toggle a selection back off in Select mode).
+  const lastTouchTap = useRef<{ id: string; at: number } | null>(null);
+  const itemsById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
+  useTouchTap(scrollRef, (id) => {
+    const item = itemsById.get(id);
+    if (!item) return;
+    lastTouchTap.current = { id, at: performance.now() };
+    openItem(item);
+  });
+  const clickItem = useCallback(
+    (item: AssetListItem) => {
+      const last = lastTouchTap.current;
+      if (last && last.id === item.id && performance.now() - last.at < 800) return;
+      openItem(item);
+    },
+    [openItem],
   );
 
   // A Year tile scrolls Months to that year; a Month tile anchors Days to
@@ -771,7 +793,7 @@ export default function MobileLibrary({
                       data-asset-id={hero.id}
                       loading="lazy"
                       className="mobile-library__feature-image"
-                      onClick={() => openItem(hero)}
+                      onClick={() => clickItem(hero)}
                     />
                     <div className="mobile-library__feature-caption">{row.label}</div>
                     {selectMode && <CheckBadge prefix="mobile-library" selected={selectedIds.has(hero.id)} />}
@@ -796,7 +818,7 @@ export default function MobileLibrary({
                         loading="lazy"
                         className="mobile-library__cell"
                         style={{ width: cellSize, height: cellHeight(item), objectFit: wholePhotos ? "contain" : "cover" }}
-                        onClick={() => openItem(item)}
+                        onClick={() => clickItem(item)}
                       />
                       {sharpSize !== "grid" && (
                         <SharpImage src={`/api/libraries/${libraryId}/thumb/${item.id}?size=${sharpSize}`} fit={wholePhotos ? "contain" : "cover"} />

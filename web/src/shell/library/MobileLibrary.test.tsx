@@ -717,6 +717,71 @@ describe("MobileLibrary", () => {
     expect(share.mock.calls[0][0].files).toHaveLength(2);
   });
 
+  describe("opening on finger lift (iOS can send a tap's touches without its click)", () => {
+    const tapItems = () => [makeItem("a1", "2024-05-10T10:00:00"), makeItem("a2", "2024-05-09T10:00:00")];
+    const detail = (url: string) => {
+      const match = url.match(/^\/api\/libraries\/1\/assets\/([^/?]+)$/);
+      if (match) return { id: match[1], filename: `${match[1]}.jpg`, original_filename: `${match[1]}.jpg`, date_created: "2024-05-10T10:00:00", width: 100, height: 100, people: [], albums: [] };
+      return undefined;
+    };
+    const tile = async (id: string) =>
+      (await screen.findAllByRole("img")).find((img) => img.getAttribute("data-asset-id") === id) as HTMLImageElement;
+    const lift = (img: HTMLElement, from: [number, number], to: [number, number] = from) => {
+      fireEvent.touchStart(img, { touches: [{ clientX: from[0], clientY: from[1] }] });
+      if (to !== from) fireEvent.touchMove(img, { touches: [{ clientX: to[0], clientY: to[1] }] });
+      fireEvent.touchEnd(img, { touches: [], changedTouches: [{ clientX: to[0], clientY: to[1] }] });
+    };
+
+    it("opens the tapped photo when the finger lifts, with no click at all", async () => {
+      mockLibraryFetch(tapItems(), detail);
+      render(<MobileLibrary libraryId={1} />);
+      lift(await tile("a2"), [40, 40], [41, 42]);
+      expect((await screen.findByTestId("mobile-viewer")).querySelector("img")?.getAttribute("src")).toContain("a2");
+    });
+
+    it("does not open on a touch that moved: that was a scroll", async () => {
+      mockLibraryFetch(tapItems(), detail);
+      render(<MobileLibrary libraryId={1} />);
+      lift(await tile("a2"), [40, 40], [40, 90]);
+      expect(screen.queryByTestId("mobile-viewer")).toBeNull();
+    });
+
+    it("acts once in Select mode when the click still follows the lifted tap", async () => {
+      mockLibraryFetch(tapItems(), detail);
+      render(<MobileLibrary libraryId={1} />);
+      await screen.findAllByRole("img");
+      fireEvent.click(screen.getByText("Select"));
+      const a1 = await tile("a1");
+      // Swipe-to-select looks up the tile under the finger; jsdom has no hit testing.
+      Object.defineProperty(document, "elementFromPoint", { value: () => a1, configurable: true });
+      try {
+        lift(a1, [40, 40]);
+        fireEvent.click(a1);
+      } finally {
+        delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+      }
+      expect(screen.queryByTestId("mobile-viewer")).toBeNull();
+      expect(screen.getByText(/^1 Photo Selected$/)).toBeInTheDocument();
+    });
+
+    it("leaves a short Select-mode swipe to swipe-select: the tile stays selected", async () => {
+      mockLibraryFetch(tapItems(), detail);
+      render(<MobileLibrary libraryId={1} />);
+      await screen.findAllByRole("img");
+      fireEvent.click(screen.getByText("Select"));
+      const a1 = await tile("a1");
+      Object.defineProperty(document, "elementFromPoint", { value: () => a1, configurable: true });
+      try {
+        // 8 px sideways: past swipe-select's start, still inside the tap slop.
+        lift(a1, [40, 40], [48, 40]);
+      } finally {
+        delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+      }
+      expect(screen.queryByTestId("mobile-viewer")).toBeNull();
+      expect(screen.getByText(/^1 Photo Selected$/)).toBeInTheDocument();
+    });
+  });
+
   it("has no × deselect button next to the count on mobile; Cancel exits Select mode", async () => {
     mockLibraryFetch([makeItem("a1", "2024-05-10T10:00:00"), makeItem("a2", "2024-05-09T10:00:00")]);
     render(<MobileLibrary libraryId={1} />);
