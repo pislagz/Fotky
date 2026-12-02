@@ -247,6 +247,9 @@ export default function DesktopLibrary({
   const selectionIds = useMemo(() => (selected.size > 0 ? Array.from(selected) : null), [selected]);
   const { summary: selectionSummary, failed: selectionFailed } = useSelectionSummary(libraryId, selectionIds);
   const selectionHasEdited = (selectionSummary?.edited ?? 0) > 0;
+  // The right-click menu is for one cell, so it asks that asset's own detail
+  // whether it has an edit (#535); until that resolves the item stays hidden.
+  const { detail: contextDetail } = useAssetDetailState(libraryId, contextMenu?.id ?? null);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const cellRefs = useRef<Map<string, HTMLElement>>(new Map());
@@ -1350,9 +1353,11 @@ export default function DesktopLibrary({
           <button type="button" role="menuitem" onClick={() => pickContext((item) => transfer.download([item]))}>
             Download
           </button>
-          <button type="button" role="menuitem" onClick={() => pickContext((item) => transfer.download([item], { unmodified: true }))}>
-            Download Unmodified Original
-          </button>
+          {contextDetail?.has_edited && (
+            <button type="button" role="menuitem" onClick={() => pickContext((item) => transfer.download([item], { unmodified: true }))}>
+              Download Unmodified Original
+            </button>
+          )}
           {transfer.caps.folder && (
             <button type="button" role="menuitem" onClick={() => pickContext((item) => void transfer.exportToFolder([item]))}>
               Export to Folder…
