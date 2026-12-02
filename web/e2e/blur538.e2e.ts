@@ -59,6 +59,22 @@ test("#538 Library header is sharp over scrolled photos", async ({ page }) => {
   }).toPass({ timeout: 10000 });
   await page.waitForTimeout(500);
   await page.screenshot({ path: "e2e/screenshots/538-library-all.png" });
+  // The blur layer must span the status bar through the buttons and extend below them.
+  const reach = await page.evaluate(() => {
+    const bg = document.querySelector(".mobile-library__top-bar-bg") as HTMLElement;
+    const r = bg.getBoundingClientRect();
+    const cs = getComputedStyle(bg);
+    const lowest = Math.max(
+      ...[".mobile-library__large-title", ".mobile-library__subtitle", ".mobile-library__select-button"].map(
+        (s) => document.querySelector(s)?.getBoundingClientRect().bottom ?? 0,
+      ),
+    );
+    return { top: r.top, bottom: r.bottom, lowest, blur: cs.backdropFilter, mask: cs.maskImage || cs.webkitMaskImage };
+  });
+  expect(reach.top).toBeLessThanOrEqual(0);
+  expect(reach.bottom).toBeGreaterThanOrEqual(reach.lowest + 16);
+  expect(reach.blur).toMatch(/blur\(/);
+  expect(reach.mask).toContain("linear-gradient");
   for (const sel of [".mobile-library__large-title", ".mobile-library__subtitle", ".mobile-library__select-button"]) {
     if (await page.locator(`${sel}:visible`).count()) await expectOnTop(page, `${sel}:visible`);
   }

@@ -36,6 +36,16 @@ describe("header blur sits under the content (#538)", () => {
     expect(css).toMatch(/\.mobile-viewer__bar-bg \{[^}]*pointer-events: none/);
   });
 
+  it("the Library header layer really blurs, masked, and reaches below the header", () => {
+    // Reproduces pp's iPhone report: a gradient-only layer (no blur) or one that
+    // ends at the header's bottom edge leaves the title on raw photos.
+    const layer = blocks(css).filter((b) => /^\.mobile-library__top-bar-bg$/.test(b.selector));
+    const body = layer.map((b) => b.body).join("\n");
+    expect(body).toMatch(/(?<!-)backdrop-filter: var\(--blur-(medium|material|bar)\)/);
+    expect(body).toMatch(/(?<!-)mask-image: linear-gradient\(to bottom,[^;]*transparent 100%\)/);
+    expect(body).toMatch(/bottom: -\d+px/);
+  });
+
   it("no pseudo-element carries a backdrop-filter, in any stylesheet", () => {
     const sheets = [css, phone, readFileSync(resolve(root, "src/admin/admin.css"), "utf8")];
     const offenders = sheets.flatMap((sheet) =>
