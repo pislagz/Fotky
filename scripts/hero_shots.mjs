@@ -16,7 +16,7 @@ for (const [name, opts, inset] of [
   ["screen-iphone", { viewport: { width: 390, height: 830 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }, SAFE_TOP],
   ["screen-iphone-dark", { viewport: { width: 390, height: 830 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, colorScheme: "dark" }, SAFE_TOP],
   ["screen-ipad", { viewport: { width: 834, height: 1194 }, deviceScaleFactor: 2, hasTouch: true }, 24],
-  ["screen-mac", { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 }, 0],
+  ["screen-mac", { viewport: { width: 1372, height: 784 }, deviceScaleFactor: 2 }, 0],
 ]) {
   const ctx = await browser.newContext({ ...opts, baseURL: base });
   const page = await ctx.newPage();

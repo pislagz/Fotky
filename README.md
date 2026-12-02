@@ -26,7 +26,6 @@ Fotky is a private, self-hosted, read-only alternative to iCloud Photos for your
 
 ---
 
-Device frames: [devices.css](https://github.com/picturepan2/devices.css) (MIT).
 
 ## Contributing
 
@@ -37,3 +36,5 @@ This is a personal and family project. Please open an issue before a pull reques
 Copyright (C) 2026 Paweł Pisulski.
 
 Licensed under the GNU Affero General Public License v3.0 (AGPL-3.0). See [LICENSE](LICENSE).
+
+Device frames: [devices.css](https://github.com/picturepan2/devices.css) (MIT).
