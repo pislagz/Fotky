@@ -124,7 +124,7 @@ test.describe("Filter menu with a mouse at the mobile breakpoint", () => {
     await context.close();
   });
 
-  test("an outside click closes the viewer Info sheet and does nothing else", async ({ browser }, info) => {
+  test("Info again closes the viewer Info view and does nothing else (#548b)", async ({ browser }, info) => {
     test.skip(info.project.name !== "desktop", "one mouse run is enough");
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const page = await context.newPage();
@@ -135,7 +135,7 @@ test.describe("Filter menu with a mouse at the mobile breakpoint", () => {
     await page.getByRole("button", { name: "Info", exact: true }).click();
     await expect(sheet).toBeVisible();
     await page.screenshot({ path: "e2e-shots-503/mouse-info-open.png" });
-    await page.mouse.click(195, 120);
+    await page.getByRole("button", { name: "Info", exact: true }).click();
     await expect(sheet).toHaveCount(0);
     // Still in the viewer: the click did not dismiss it or toggle chrome into a close.
     await expect(page.getByRole("button", { name: "Info", exact: true })).toBeVisible();
@@ -145,7 +145,7 @@ test.describe("Filter menu with a mouse at the mobile breakpoint", () => {
 });
 
 test.describe("iPhone viewer Info sheet", () => {
-  test("an outside tap closes it", async ({ page }, info) => {
+  test("a tap on the photo closes it (#548b)", async ({ page }, info) => {
     test.skip(info.project.name === "desktop", "phone layout only");
     await signIn(page);
     await page.getByRole("tab", { name: "All Photos", exact: true }).click();

@@ -77,6 +77,12 @@ _ASSET_COLUMNS = (
     "score",
     "original_missing",
     "is_syndicated",
+    "lens_model",
+    "focal_length",
+    "aperture",
+    "shutter_speed",
+    "iso",
+    "exposure_bias",
 )
 
 
@@ -93,6 +99,16 @@ def _to_utc_isoformat(value: datetime.datetime | None) -> str | None:
     if value is None:
         return None
     return value.astimezone(datetime.UTC).isoformat().replace("+00:00", "Z")
+
+
+def _exposure_seconds(apex: float | None) -> float | None:
+    """Photos' ZSHUTTERSPEED is an APEX time value (Tv): seconds = 2 ** -Tv."""
+    if apex is None:
+        return None
+    try:
+        return 2.0 ** -float(apex)
+    except (OverflowError, ValueError):
+        return None
 
 
 def _local_day(value: datetime.datetime | None) -> str | None:
@@ -670,6 +686,12 @@ def _write_index(
                     int(original_missing),
                     # None below Photos 7: the library has no such concept.
                     int(bool(photo.syndicated)),
+                    exif_info.lens_model if exif_info else None,
+                    exif_info.focal_length if exif_info else None,
+                    exif_info.aperture if exif_info else None,
+                    _exposure_seconds(exif_info.shutter_speed if exif_info else None),
+                    exif_info.iso if exif_info else None,
+                    exif_info.exposure_bias if exif_info else None,
                 ),
             )
             asset_id = db.execute(

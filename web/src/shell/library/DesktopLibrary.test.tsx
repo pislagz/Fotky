@@ -276,6 +276,23 @@ describe("DesktopLibrary", () => {
     expect(screen.getByTestId("selection-count")).not.toHaveTextContent("selected");
   });
 
+  it("Esc closes the grid Info pane first, then clears the selection (#548c)", async () => {
+    const items = Array.from({ length: 3 }, (_, i) => makeItem(`p${i}`, `2024-05-${String(20 - i).padStart(2, "0")}T10:00:00`));
+    mockAssets(items);
+    const { container } = render(<DesktopLibrary libraryId={1} />);
+    await screen.findAllByRole("img");
+
+    fireEvent.click(cells(container)[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Info" }));
+    expect(screen.getByTestId("library-info-panel")).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByTestId("library-info-panel")).toBeNull();
+    expect(screen.getByTestId("selection-count")).toHaveTextContent(/selected/);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.getByTestId("selection-count")).not.toHaveTextContent("selected");
+  });
+
   it("the Deselect button clears the selection and disappears", async () => {
     const items = Array.from({ length: 3 }, (_, i) => makeItem(`p${i}`, `2024-05-${String(20 - i).padStart(2, "0")}T10:00:00`));
     mockAssets(items);
