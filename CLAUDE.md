@@ -1,10 +1,10 @@
-# CLAUDE.md
+# CLAUDE.md (Fotky)
 
 Guidance for AI coding agents (and humans) working on this repo. Read `docs/SPEC.md` (product and technical source of truth) and `docs/PRIOR_ART.md` before larger changes. Private, machine-local notes go in `CLAUDE.local.md`, which is gitignored.
 
 ## Project
 
-A self-hosted, strictly read-only viewer for Apple `.photoslibrary` packages. Family members sign in over Tailscale and browse from an iPhone PWA or a desktop browser. An admin registers libraries and decides which user sees which library. Downloads only: no editing, deleting, uploading or public share links.
+Fotky is a self-hosted, strictly read-only viewer for Apple `.photoslibrary` packages. Family members sign in over Tailscale and browse from an iPhone PWA or a desktop browser. An admin registers libraries and decides which user sees which library. Downloads only: no editing, deleting, uploading or public share links.
 
 Look targets:
 - **iPhone layout:** the newest iOS Photos app UI (currently iOS 27), not the iCloud web phone layout.
