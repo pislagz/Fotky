@@ -20,4 +20,15 @@ describe("LargeTitleScreen (#478)", () => {
     fireEvent.scroll(scroll);
     expect(bar).toHaveAttribute("data-collapsed", "false");
   });
+
+  it("draws its blur on a real layer element before the title (#538)", () => {
+    const { container } = render(
+      <LargeTitleScreen title="More">
+        <p>row</p>
+      </LargeTitleScreen>,
+    );
+    const bar = container.querySelector(".large-title-bar");
+    expect(bar?.firstElementChild).toHaveClass("large-title-bar__bg");
+    expect(bar?.querySelector(".large-title-bar__title")).not.toBeNull();
+  });
 });

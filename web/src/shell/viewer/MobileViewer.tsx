@@ -559,6 +559,8 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
         />
       )}
       <div className={`mobile-viewer__topbar${moreOpen ? " has-more-open" : ""}`}>
+        {/* #538: the bar material is a layer behind the controls, not a filter on their parent. */}
+        <div className="mobile-viewer__bar-bg" aria-hidden />
         <button type="button" className="mobile-viewer__icon-button" onClick={onClose} aria-label="Close">
           <Icon name="chevron" size={19} className="mobile-viewer__back-chevron" />
         </button>
@@ -722,6 +724,7 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
         </div>
       )}
       <div className="mobile-viewer__bottombar">
+        <div className="mobile-viewer__bar-bg" aria-hidden />
         <Filmstrip
           libraryId={libraryId}
           items={items}

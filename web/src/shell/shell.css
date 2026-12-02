@@ -234,18 +234,22 @@ html.has-app-height .shell--mobile {
     max(var(--space-20), env(safe-area-inset-left, 0px));
 }
 
-/* #209 scrim: a blur that is fully strong over the top 45 % and fades to clear
-   at the bottom, plus a black 0.5 -> 0 gradient for bright photos. Both are
-   pseudo-elements behind the content and take no pointer events. */
-.mobile-library__top-bar[data-scrim="true"]::before,
-.mobile-library__top-bar[data-scrim="true"]::after,
+/* #209 / #538 scrim layer: a real element behind the header content (z-index 0,
+   the content is z-index 1), so titles, dates and buttons are never under it.
+   It takes no pointer events. */
+.mobile-library__top-bar-bg,
 .desktop-library__title-scrim::before,
 .desktop-library__title-scrim::after {
   content: "";
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: 0;
   pointer-events: none;
+}
+
+.mobile-library__top-bar > :not(.mobile-library__top-bar-bg) {
+  position: relative;
+  z-index: 1;
 }
 
 /* A pushed grid (album, media type, person, place, #260): same box and first
@@ -288,12 +292,11 @@ html.has-app-height .shell--mobile {
    Fades in over the first 48 px of scroll (--title-scrim 0 -> 1, set inline from
    the scroll offset); the top keeps 45 % of the tint at rest. Scroll-linked, so
    no transition. */
-.mobile-library__top-bar[data-scrim="true"]::before,
 .desktop-library__title-scrim::before {
   display: none;
 }
 
-.mobile-library__top-bar[data-scrim="true"]::after,
+.mobile-library__top-bar-bg,
 .desktop-library__title-scrim::after {
   background: linear-gradient(
     to bottom,
@@ -302,6 +305,17 @@ html.has-app-height .shell--mobile {
     var(--scrim-clear) 100%
   );
   opacity: var(--title-scrim-alpha, calc(0.45 + 0.55 * var(--title-scrim, 1)));
+}
+
+/* #538 progressive blur: the Library header layer blurs everything behind the
+   WHOLE header (status bar, title, date, buttons) and reaches 28px below it,
+   fading out through a mask so there is no visible edge. */
+.mobile-library__top-bar-bg {
+  bottom: -28px;
+  -webkit-backdrop-filter: var(--blur-medium);
+  backdrop-filter: var(--blur-medium);
+  -webkit-mask-image: linear-gradient(to bottom, var(--color-black) 0%, var(--color-black) 62%, transparent 100%);
+  mask-image: linear-gradient(to bottom, var(--color-black) 0%, var(--color-black) 62%, transparent 100%);
 }
 
 /* #423 title colour, one rule for every phone grid. Light mode: white over the
@@ -3182,11 +3196,39 @@ html.has-app-height .shell--mobile {
 
 /* Blurred bar material; the safe-area insets keep the controls off the notch,
    the Dynamic Island and the home indicator. */
-.mobile-viewer__topbar,
-.mobile-viewer__bottombar {
+.mobile-viewer__bar-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  -webkit-mask-image: linear-gradient(to bottom, var(--color-black) 0%, var(--color-black) 65%, transparent 100%);
+  mask-image: linear-gradient(to bottom, var(--color-black) 0%, var(--color-black) 65%, transparent 100%);
   background: var(--material-bar);
   -webkit-backdrop-filter: var(--blur-bar);
   backdrop-filter: var(--blur-bar);
+  pointer-events: none;
+}
+
+.mobile-viewer__bottombar {
+  position: relative;
+  z-index: 2;
+}
+
+/* The top bar fades out downward; the bottom bar fades out upward and its layer
+   reaches 20px above it, so neither ends in a hard edge (#538). */
+.mobile-viewer__topbar > .mobile-viewer__bar-bg {
+  bottom: -24px;
+}
+
+.mobile-viewer__bottombar > .mobile-viewer__bar-bg {
+  top: -24px;
+  -webkit-mask-image: linear-gradient(to top, var(--color-black) 0%, var(--color-black) 65%, transparent 100%);
+  mask-image: linear-gradient(to top, var(--color-black) 0%, var(--color-black) 65%, transparent 100%);
+}
+
+.mobile-viewer__topbar > :not(.mobile-viewer__bar-bg),
+.mobile-viewer__bottombar > :not(.mobile-viewer__bar-bg) {
+  position: relative;
+  z-index: 1;
 }
 
 .mobile-viewer__topbar {
@@ -6180,7 +6222,7 @@ textarea,
   pointer-events: none;
 }
 
-.mobile-viewer__topbar.has-more-open > * {
+.mobile-viewer__topbar.has-more-open > :not(.mobile-viewer__bar-bg) {
   pointer-events: auto;
 }
 
