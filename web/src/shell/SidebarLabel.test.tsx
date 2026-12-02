@@ -8,8 +8,8 @@ import { SIDEBAR_TOOLTIP_DELAY_MS } from "./SidebarLabel";
 
 // #470: sidebar rows are one line; a title that is cut off shows its full
 // name in a tooltip after a hover delay, and a title that fits does not.
-const LONG = "3 - 06.08.1999r. Mazury, rejs po jeziorach z rodziną";
-const FOLDER = "Kasety VHS przegrane w 2004 roku od cioci Basi";
+const LONG = "3 - 06.08.1999 Lake District, boat trip across the lakes with family";
+const FOLDER = "Old Family Videos digitised in 2004 from the attic boxes";
 const ALBUMS: AlbumsResponse = {
   tree: [
     {
@@ -193,6 +193,57 @@ describe("sidebar label (#470)", () => {
   });
 });
 
+describe("one tooltip for a long sidebar name (#536)", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it("while the custom tooltip exists, no row element or ancestor has a native title or SVG <title>", () => {
+    const restore = fakeWidths();
+    localStorage.clear();
+    render(
+      <aside id="app-sidebar" aria-label="Sidebar">
+        <nav aria-label="Sections">
+          <AlbumsSidebarGroup
+            state={{ albums: ALBUMS, error: false, retry: () => {} }}
+            libraryId={1}
+            currentId={null}
+            onOpen={() => {}}
+          />
+        </nav>
+      </aside>,
+    );
+    const label = screen.getByText(LONG);
+    // Something (extension, library) adds native tooltip sources on the row,
+    // an ancestor and an SVG child before hover and during the delay.
+    const row = label.closest("button")!;
+    row.setAttribute("title", LONG);
+    document.getElementById("app-sidebar")!.setAttribute("title", "Sidebar");
+    row.querySelector("svg")?.insertAdjacentHTML("afterbegin", `<title>${LONG}</title>`);
+    hoverAndWait(label);
+    expect(screen.getAllByRole("tooltip")).toHaveLength(1);
+    expect(screen.getByRole("tooltip")).toHaveTextContent(LONG);
+    for (let el: Element | null = label; el; el = el.parentElement) {
+      expect(el.hasAttribute("title")).toBe(false);
+      expect(el.hasAttribute("xlink:title")).toBe(false);
+    }
+    expect(document.querySelectorAll("#app-sidebar [title], #app-sidebar svg title")).toHaveLength(0);
+    // The full name is still the row's accessible name.
+    expect(screen.getByRole("button", { name: LONG })).toBeInTheDocument();
+    restore();
+  });
+
+  it("a name that fits shows no tooltip", () => {
+    const restore = fakeWidths();
+    renderGroup();
+    hoverAndWait(screen.getByText("Paris"));
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    restore();
+  });
+});
+
 describe("stripNativeTooltips (#474)", () => {
   it("removes title attributes, SVG titles and xlink:title around the pointer", async () => {
     const { stripNativeTooltips } = await import("./SidebarLabel");
@@ -201,5 +252,16 @@ describe("stripNativeTooltips (#474)", () => {
     expect(document.querySelector("[title]")).toBeNull();
     expect(document.querySelector("svg title")).toBeNull();
     expect(document.querySelector("button")).toHaveTextContent("Hi");
+  });
+});
+
+describe("WebKit truncated-text tooltip (#541)", () => {
+  it("the ellipsis span takes no pointer events and sits inside the handler wrapper", () => {
+    const css = readFileSync(join(__dirname, "shell.css"), "utf8");
+    const rule = css.match(/\.sidebar__label \{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toMatch(/pointer-events:\s*none/);
+    expect(rule).toMatch(/text-overflow:\s*ellipsis/);
+    const hit = css.match(/\.sidebar__label-hit \{([^}]*)\}/)?.[1] ?? "";
+    expect(hit).not.toMatch(/text-overflow/);
   });
 });

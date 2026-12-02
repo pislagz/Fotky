@@ -3,7 +3,7 @@
 Every route here reads only `app.db` (the P1.6 index) -- never a
 `.photoslibrary` path at request time -- and depends on
 `session_auth.require_library_assignment`, so a foreign `library_id` and a
-foreign asset id both 404 the same way `docs/CLAUDE.md` requires. File
+foreign asset id both 404 the same way docs/SPEC.md requires. File
 routes (`thumb`, `original`, `livephoto`) only ever serve a path already
 recorded in `assets` for that library, and that path is checked against the
 library's own registered root before it is opened, so a corrupted index row
@@ -993,7 +993,7 @@ def render_thumb(
         raise HTTPException(status_code=404, detail="not found")
     # Apple Photos always shows the edited render when one exists (P1.17b);
     # a derivative substitutes for a missing original/edit (e.g. an iCloud
-    # asset with "Optimize Mac Storage" -- out of scope per CLAUDE.md, but
+    # asset with "Optimize Mac Storage" -- out of scope per docs/SPEC.md, but
     # this mirrors media.py's own fallback instead of fighting it); only
     # list it as a *derivative* candidate when it isn't already the source.
     main_path = edited or original or derivative

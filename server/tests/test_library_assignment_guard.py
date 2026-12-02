@@ -124,7 +124,7 @@ def test_unknown_library_id_gets_404(tmp_path):
 
 
 def test_admin_without_self_assignment_gets_404(tmp_path):
-    """CLAUDE.md's access-control scenario: an admin who has not assigned a
+    """The access-control scenario: an admin who has not assigned a
     library to themselves gets 404 on it too, same as any other user."""
     conn, client = _client(tmp_path)
     try:
