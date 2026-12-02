@@ -438,7 +438,59 @@ describe("MobileViewer", () => {
     expect(video.getAttribute("src")).toContain("/original/v1");
   });
 
-  it("plays a Live Photo on press using the live-photo route, never the original still", () => {
+  it("plays a Live Photo on press-and-hold using the live-photo route, never the original still", async () => {
+    const items = [makeItem("lp1", { is_live_photo: true })];
+    mockDetail({ lp1: makeDetail("lp1", { is_live_photo: true }) });
+
+    const { container } = render(
+      <MobileViewer libraryId={1} items={items} index={0} onIndexChange={() => {}} onClose={() => {}} />,
+    );
+    await screen.findByLabelText("Share");
+    const stage = screen.getByTestId("mobile-viewer-stage");
+    const wrap = container.querySelector(".mobile-viewer__media-wrap") as HTMLElement;
+
+    vi.useFakeTimers();
+    try {
+      // What iOS sends for a finger: a touch pointerdown, then touchstart.
+      fireEvent.pointerDown(wrap, { pointerType: "touch" });
+      fireEvent.touchStart(stage, { touches: [{ clientX: 100, clientY: 100 }] });
+      expect(screen.queryByTestId("viewer-live-video")).toBeNull();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      const video = screen.getByTestId("viewer-live-video");
+      expect(video.getAttribute("src")).toContain("/livephoto/lp1/video");
+      expect(video.getAttribute("src")).not.toContain("/original/");
+      // The still the finger went down on stays mounted under the video.
+      expect(wrap.querySelector("img.viewer-still__main")).not.toBeNull();
+
+      fireEvent.touchEnd(stage, { touches: [], changedTouches: [{ clientX: 100, clientY: 100 }] });
+      expect(screen.queryByTestId("viewer-live-video")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("pages on a swipe across a Live Photo instead of playing it", () => {
+    const items = [makeItem("lp1", { is_live_photo: true }), makeItem("a2")];
+    mockDetail({ lp1: makeDetail("lp1", { is_live_photo: true }), a2: makeDetail("a2") });
+    const onIndexChange = vi.fn();
+
+    const { container } = render(
+      <MobileViewer libraryId={1} items={items} index={0} onIndexChange={onIndexChange} onClose={() => {}} />,
+    );
+    const stage = screen.getByTestId("mobile-viewer-stage");
+    const wrap = container.querySelector(".mobile-viewer__media-wrap") as HTMLElement;
+
+    fireEvent.pointerDown(wrap, { pointerType: "touch" });
+    expect(screen.queryByTestId("viewer-live-video")).toBeNull();
+    drag(stage, [600, 200], [300, 200], 600);
+    expect(screen.queryByTestId("viewer-live-video")).toBeNull();
+    expect(onIndexChange).toHaveBeenCalledWith(1);
+  });
+
+  it("still plays a Live Photo on mouse press in the phone layout", () => {
     const items = [makeItem("lp1", { is_live_photo: true })];
     mockDetail({ lp1: makeDetail("lp1", { is_live_photo: true }) });
 
@@ -446,14 +498,10 @@ describe("MobileViewer", () => {
       <MobileViewer libraryId={1} items={items} index={0} onIndexChange={() => {}} onClose={() => {}} />,
     );
     const wrap = container.querySelector(".mobile-viewer__media-wrap") as HTMLElement;
-    expect(screen.queryByTestId("viewer-live-video")).toBeNull();
 
-    fireEvent.pointerDown(wrap);
-    const video = screen.getByTestId("viewer-live-video");
-    expect(video.getAttribute("src")).toContain("/livephoto/lp1/video");
-    expect(video.getAttribute("src")).not.toContain("/original/");
-
-    fireEvent.pointerUp(wrap);
+    fireEvent.pointerDown(wrap, { pointerType: "mouse" });
+    expect(screen.getByTestId("viewer-live-video").getAttribute("src")).toContain("/livephoto/lp1/video");
+    fireEvent.pointerUp(wrap, { pointerType: "mouse" });
     expect(screen.queryByTestId("viewer-live-video")).toBeNull();
   });
 
