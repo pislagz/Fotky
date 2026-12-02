@@ -1877,6 +1877,12 @@ html.has-app-height .shell--mobile {
   border-top-color: var(--color-hairline);
 }
 
+/* #559: the sidebar's bottom padding is space-12, so the footer's top padding
+   matches it and the pill sits centred. The narrow overlay is left as it was. */
+.shell--desktop:not(.shell--sidebar-narrow) .sidebar .account-menu {
+  padding-top: var(--space-12);
+}
+
 .shell--desktop .shell__main {
   flex: 1 1 auto;
   display: flex;
