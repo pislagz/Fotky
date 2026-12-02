@@ -339,7 +339,7 @@
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-pill);
-  background: var(--surface-dark-raised);
+  background: var(--surface-sheet-raised);
 }
 
 .shell--mobile .mobile-viewer__info-rows__row {

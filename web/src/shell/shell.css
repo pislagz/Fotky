@@ -3309,9 +3309,8 @@ html.has-app-height .shell--mobile {
   overflow-y: auto;
   /* Opaque (#112): at 95% the icon row and filmstrip thumbs showed through. */
   z-index: 2;
-  background: var(--surface-dark);
-  /* The viewer's own text colour is dark in light mode; the sheet is always dark. */
-  color: var(--color-white);
+  background: var(--surface-sheet);
+  color: var(--color-on-sheet);
   border-radius: var(--radius-14) var(--radius-14) 0 0;
   padding: var(--space-16);
   animation: sheet-in var(--dur-slide) var(--ease-slide);
@@ -3323,7 +3322,7 @@ html.has-app-height .shell--mobile {
   right: 10px;
   border: none;
   background: transparent;
-  color: var(--color-white);
+  color: var(--color-on-sheet);
   cursor: default;
 }
 
@@ -3332,18 +3331,18 @@ html.has-app-height .shell--mobile {
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-8) 0;
-  border-bottom: 1px solid var(--color-on-dark-line);
+  border-bottom: 1px solid var(--color-on-sheet-line);
 }
 
 .mobile-viewer__info-rows__row dt {
   font-size: var(--font-size-footnote);
-  color: var(--color-on-dark-secondary);
+  color: var(--color-on-sheet-secondary);
 }
 
 .mobile-viewer__info-rows__row dd {
   margin: 0;
   font-size: var(--font-size-body-sm);
-  color: var(--color-white); /* the sheet is dark in both colour schemes */
+  color: var(--color-on-sheet);
 }
 
 .desktop-viewer {
@@ -4082,10 +4081,6 @@ html.has-app-height .shell--mobile {
   font-size: var(--font-size-footnote);
   line-height: 1.35;
   color: var(--color-label-secondary);
-}
-
-.mobile-viewer__info-sheet .map-mini__off-note {
-  color: var(--color-on-dark-secondary);
 }
 
 .map-minipin {
@@ -5032,11 +5027,6 @@ html.has-app-height .shell--mobile {
   line-height: 1.35;
   color: var(--color-warn-text);
   background: var(--color-warn-bg);
-}
-
-/* The dark sheet: light text on the amber tint. */
-.mobile-viewer__info-sheet .viewer-info-note {
-  color: var(--color-warn-text-on-dark);
 }
 
 
