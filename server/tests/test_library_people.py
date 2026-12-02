@@ -407,6 +407,7 @@ def test_migration_32_flags_indexed_libraries_for_reindex(tmp_path):
     conn = app_db.connect(tmp_path / "data")
     try:
         conn.execute("PRAGMA user_version = 32")
+        conn.execute("ALTER TABLE users DROP COLUMN default_library_id")  # 33 (#553)
         conn.execute(
             "INSERT INTO libraries (display_name, path, last_indexed_signature) VALUES ('A', 'a', 'sig')"
         )
