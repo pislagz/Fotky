@@ -88,6 +88,7 @@
   --dur-select: 120ms; /* selection dim, check, ring */
   --ease-select: ease-out;
   --dur-slide: 250ms; /* segmented pill, sheet and panel slide */
+  --dur-sheet: 300ms; /* Info sheet release / close */
   --ease-slide: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-zoom: 280ms; /* grid zoom level, viewer zoom, sidebar */
   --ease-zoom: ease-out;
@@ -430,6 +431,7 @@
     --dur-chrome: 0.01ms;
     --dur-select: 0.01ms;
     --dur-slide: 0.01ms;
+    --dur-sheet: 0.01ms;
     --dur-zoom: 0.01ms;
     --dur-fade-open: 0.01ms;
     --dur-menu: 0.01ms;

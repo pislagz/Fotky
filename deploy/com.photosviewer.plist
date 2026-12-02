@@ -19,7 +19,7 @@
 
   <key>ProgramArguments</key>
   <array>
-    <string>/Users/CHANGEME/apple-photos-app/.venv/bin/uvicorn</string>
+    <string>/Users/CHANGEME/Fotky/.venv/bin/uvicorn</string>
     <string>photos_viewer.main:app</string>
     <!-- 0.0.0.0: reachable from other devices on the home network. Use 127.0.0.1
          instead for a Tailscale-Serve-only setup. -->
@@ -30,7 +30,7 @@
   </array>
 
   <key>WorkingDirectory</key>
-  <string>/Users/CHANGEME/apple-photos-app</string>
+  <string>/Users/CHANGEME/Fotky</string>
 
   <key>EnvironmentVariables</key>
   <dict>

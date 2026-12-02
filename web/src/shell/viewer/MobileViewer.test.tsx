@@ -438,7 +438,59 @@ describe("MobileViewer", () => {
     expect(video.getAttribute("src")).toContain("/original/v1");
   });
 
-  it("plays a Live Photo on press using the live-photo route, never the original still", () => {
+  it("plays a Live Photo on press-and-hold using the live-photo route, never the original still", async () => {
+    const items = [makeItem("lp1", { is_live_photo: true })];
+    mockDetail({ lp1: makeDetail("lp1", { is_live_photo: true }) });
+
+    const { container } = render(
+      <MobileViewer libraryId={1} items={items} index={0} onIndexChange={() => {}} onClose={() => {}} />,
+    );
+    await screen.findByLabelText("Share");
+    const stage = screen.getByTestId("mobile-viewer-stage");
+    const wrap = container.querySelector(".mobile-viewer__media-wrap") as HTMLElement;
+
+    vi.useFakeTimers();
+    try {
+      // What iOS sends for a finger: a touch pointerdown, then touchstart.
+      fireEvent.pointerDown(wrap, { pointerType: "touch" });
+      fireEvent.touchStart(stage, { touches: [{ clientX: 100, clientY: 100 }] });
+      expect(screen.queryByTestId("viewer-live-video")).toBeNull();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      const video = screen.getByTestId("viewer-live-video");
+      expect(video.getAttribute("src")).toContain("/livephoto/lp1/video");
+      expect(video.getAttribute("src")).not.toContain("/original/");
+      // The still the finger went down on stays mounted under the video.
+      expect(wrap.querySelector("img.viewer-still__main")).not.toBeNull();
+
+      fireEvent.touchEnd(stage, { touches: [], changedTouches: [{ clientX: 100, clientY: 100 }] });
+      expect(screen.queryByTestId("viewer-live-video")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("pages on a swipe across a Live Photo instead of playing it", () => {
+    const items = [makeItem("lp1", { is_live_photo: true }), makeItem("a2")];
+    mockDetail({ lp1: makeDetail("lp1", { is_live_photo: true }), a2: makeDetail("a2") });
+    const onIndexChange = vi.fn();
+
+    const { container } = render(
+      <MobileViewer libraryId={1} items={items} index={0} onIndexChange={onIndexChange} onClose={() => {}} />,
+    );
+    const stage = screen.getByTestId("mobile-viewer-stage");
+    const wrap = container.querySelector(".mobile-viewer__media-wrap") as HTMLElement;
+
+    fireEvent.pointerDown(wrap, { pointerType: "touch" });
+    expect(screen.queryByTestId("viewer-live-video")).toBeNull();
+    drag(stage, [600, 200], [300, 200], 600);
+    expect(screen.queryByTestId("viewer-live-video")).toBeNull();
+    expect(onIndexChange).toHaveBeenCalledWith(1);
+  });
+
+  it("still plays a Live Photo on mouse press in the phone layout", () => {
     const items = [makeItem("lp1", { is_live_photo: true })];
     mockDetail({ lp1: makeDetail("lp1", { is_live_photo: true }) });
 
@@ -446,14 +498,10 @@ describe("MobileViewer", () => {
       <MobileViewer libraryId={1} items={items} index={0} onIndexChange={() => {}} onClose={() => {}} />,
     );
     const wrap = container.querySelector(".mobile-viewer__media-wrap") as HTMLElement;
-    expect(screen.queryByTestId("viewer-live-video")).toBeNull();
 
-    fireEvent.pointerDown(wrap);
-    const video = screen.getByTestId("viewer-live-video");
-    expect(video.getAttribute("src")).toContain("/livephoto/lp1/video");
-    expect(video.getAttribute("src")).not.toContain("/original/");
-
-    fireEvent.pointerUp(wrap);
+    fireEvent.pointerDown(wrap, { pointerType: "mouse" });
+    expect(screen.getByTestId("viewer-live-video").getAttribute("src")).toContain("/livephoto/lp1/video");
+    fireEvent.pointerUp(wrap, { pointerType: "mouse" });
     expect(screen.queryByTestId("viewer-live-video")).toBeNull();
   });
 
@@ -863,12 +911,15 @@ describe("favorite status styling (#131)", () => {
 
 describe("MobileViewer Info layout (#548b)", () => {
   const css = () => readFileSync(join(__dirname, "..", "shell.css"), "utf-8");
-  it("cards are in-flow on black under the photo, not an absolutely positioned drawer", () => {
-    const rule = /\.mobile-viewer__info-sheet \{([^}]*)\}/.exec(css())?.[1] ?? "";
-    expect(rule).toMatch(/background:\s*var\(--surface-black\)\s*;/);
-    expect(rule).not.toMatch(/position:\s*(absolute|fixed)/);
+  it("the sheet and photo move by transform from --info-p only, with a measured resting box", () => {
+    const sheet = /^\.mobile-viewer__info-sheet \{([^}]*)\}/m.exec(css())?.[1] ?? "";
+    expect(sheet).toMatch(/background:\s*var\(--surface-black\)\s*;/);
+    expect(sheet).toMatch(/transform:\s*translateY\(calc\(\(1 - var\(--info-p/);
+    expect(sheet).toMatch(/touch-action:\s*pan-y/);
+    expect(sheet).toMatch(/overscroll-behavior:\s*contain/);
+    expect(css()).toMatch(/\.mobile-viewer\.has-info \.mobile-viewer__stage \{[^}]*transform: scale\(calc/);
     expect(css()).not.toMatch(/info-sheet-close/);
-    expect(css()).toMatch(/\.mobile-viewer\.is-info-open \.mobile-viewer__stage \{[^}]*animation: info-photo-in/);
+    expect(css()).not.toMatch(/@keyframes info-(photo|cards)-in/);
   });
 
   it("has no close button; the photo shrinks (is-info-open) and Info again, a tap on the photo, or a swipe down closes", async () => {
@@ -887,6 +938,7 @@ describe("MobileViewer Info layout (#548b)", () => {
     fireEvent.click(screen.getByLabelText("Info"));
     expect(screen.queryByTestId("viewer-info-sheet")).toBeNull();
     expect(root).not.toHaveClass("is-info-open");
+    expect(root).not.toHaveClass("has-info");
 
     fireEvent.click(screen.getByLabelText("Info"));
     await screen.findByTestId("viewer-info-sheet");
@@ -1120,5 +1172,71 @@ describe("MobileViewer chrome (#211, #111, #131)", () => {
     // The very first commit may precede the first mount of the title; after
     // that, never empty.
     expect(seen.slice(1).filter((text) => text.trim() === "")).toEqual([]);
+  });
+});
+
+describe("MobileViewer Info sheet drag (#548a)", () => {
+  const items = [makeItem("a1")];
+  const setup = () => {
+    mockDetail({ a1: makeDetail("a1") });
+    render(<MobileViewer libraryId={1} items={items} index={0} onIndexChange={() => {}} onClose={() => {}} />);
+    return { root: screen.getByTestId("mobile-viewer"), stage: screen.getByTestId("mobile-viewer-stage") };
+  };
+
+  it("follows the finger: --info-p tracks the swipe up before release", () => {
+    const { root, stage } = setup();
+    fireEvent.touchStart(stage, { touches: [{ clientX: 200, clientY: 700 }] });
+    fireEvent.touchMove(stage, { touches: [{ clientX: 200, clientY: 600 }] });
+    const p1 = Number(root.style.getPropertyValue("--info-p"));
+    fireEvent.touchMove(stage, { touches: [{ clientX: 200, clientY: 500 }] });
+    const p2 = Number(root.style.getPropertyValue("--info-p"));
+    expect(p1).toBeGreaterThan(0);
+    expect(p2).toBeGreaterThan(p1);
+    expect(root).toHaveAttribute("data-info-motion", "drag");
+    expect(screen.getByTestId("viewer-info-sheet")).toBeInTheDocument();
+  });
+
+  it("a short slow swipe up springs back closed; a flick opens", async () => {
+    stubMatchMedia(false);
+    const { root, stage } = setup();
+    drag(stage, [200, 600], [200, 560], 800);
+    await waitFor(() => expect(screen.queryByTestId("viewer-info-sheet")).toBeNull());
+    expect(root.style.getPropertyValue("--info-p")).toBe("0");
+    drag(stage, [200, 600], [200, 560], 40);
+    await screen.findByTestId("viewer-info-sheet");
+    expect(root.style.getPropertyValue("--info-p")).toBe("1");
+    vi.unstubAllGlobals();
+  });
+
+  it("closing animates: the sheet stays mounted while it slides down, then unmounts", async () => {
+    stubMatchMedia(false);
+    setup();
+    fireEvent.click(screen.getByLabelText("Info"));
+    await screen.findByTestId("viewer-info-sheet");
+    await waitFor(() => expect(screen.getByTestId("mobile-viewer").style.getPropertyValue("--info-p")).toBe("1"));
+    fireEvent.click(screen.getByLabelText("Info"));
+    const root = screen.getByTestId("mobile-viewer");
+    expect(screen.getByTestId("viewer-info-sheet")).toBeInTheDocument();
+    expect(root).toHaveAttribute("data-info-motion", "settle");
+    expect(root.style.getPropertyValue("--info-p")).toBe("0");
+    await waitFor(() => expect(screen.queryByTestId("viewer-info-sheet")).toBeNull());
+    vi.unstubAllGlobals();
+  });
+
+  it("a pull down on the cards at scrollTop 0 drags the sheet; scrolled cards just scroll", async () => {
+    const { root } = setup();
+    fireEvent.click(screen.getByLabelText("Info"));
+    const sheet = await screen.findByTestId("viewer-info-sheet");
+    await waitFor(() => expect(root.style.getPropertyValue("--info-p")).toBe("1"));
+    sheet.scrollTop = 40;
+    fireEvent.touchStart(sheet, { touches: [{ clientX: 200, clientY: 400 }] });
+    fireEvent.touchMove(sheet, { touches: [{ clientX: 200, clientY: 500 }] });
+    expect(root.style.getPropertyValue("--info-p")).toBe("1");
+    fireEvent.touchEnd(sheet, { touches: [] });
+    sheet.scrollTop = 0;
+    fireEvent.touchStart(sheet, { touches: [{ clientX: 200, clientY: 400 }] });
+    fireEvent.touchMove(sheet, { touches: [{ clientX: 200, clientY: 500 }] });
+    expect(Number(root.style.getPropertyValue("--info-p"))).toBeLessThan(1);
+    expect(root).toHaveAttribute("data-info-motion", "drag");
   });
 });

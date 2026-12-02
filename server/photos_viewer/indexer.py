@@ -28,6 +28,10 @@ logger = logging.getLogger(__name__)
 # than importing the private osxphotos._constants; a test pins the value.
 _UNKNOWN_PERSON = "_UNKNOWN_"
 
+# A person needs at least this many faces (`ZPERSON.ZFACECOUNT`) to be indexed;
+# see `_people_album_uuids`.
+PEOPLE_MIN_FACES = 10
+
 # `assets` columns written by `_write_index`, excluding `id` (assigned by
 # sqlite) and `library_id`/`uuid` (the upsert's conflict key, set once).
 _ASSET_COLUMNS = (
@@ -456,6 +460,26 @@ def _delete_vanished(db: sqlite3.Connection, table: str, library_id: int, seen) 
     )
 
 
+def _people_album_uuids(photosdb) -> set[str]:
+    """The persons Photos' People album shows; every other face group Photos
+    made is left out of the index. These are the rules andotsy/photos_viewer
+    uses. Apple doesn't document the columns; as observed on a Photos 11
+    library, `ZMANUALORDER` is -1 on the face groups Photos keeps out of the
+    album (thousands on a large library, most with one or two faces), and
+    `ZTYPE` -1 marks a person the user hid. osxphotos has no public field for
+    `ZTYPE`, so this reads `ZPERSON` through `PhotosDB.execute` (the same
+    read-only working copy). A NULL column leaves the person out, as
+    `NULL != -1` is not true in SQL."""
+    return {
+        row[0]
+        for row in photosdb.execute(
+            "SELECT ZPERSONUUID FROM ZPERSON "
+            "WHERE ZFACECOUNT >= ? AND ZTYPE != -1 AND ZMANUALORDER != -1",
+            (PEOPLE_MIN_FACES,),
+        )
+    }
+
+
 def _write_index(
     db: sqlite3.Connection, library_id: int, photosdb, *, batch_size: int | None = None
 ) -> tuple[dict[str, int], list[str]]:
@@ -468,8 +492,13 @@ def _write_index(
     # ones deleted only at the end, like assets. Deleting them up front lost
     # every later asset's people and albums (via `ON DELETE CASCADE`) when a
     # batched walk failed after its first commit.
+    # A person left out here has no row, so no photo links, faces or search
+    # text either, and `_delete_vanished` drops one an older index kept.
+    in_album = _people_album_uuids(photosdb)
     person_ids: dict[str, int] = {}
     for person in photosdb.person_info:
+        if person.uuid not in in_album:
+            continue
         db.execute(
             "INSERT INTO people (library_id, uuid, name, display_name, face_count) VALUES (?, ?, ?, ?, ?) "
             "ON CONFLICT (library_id, uuid) DO UPDATE SET name = excluded.name, "

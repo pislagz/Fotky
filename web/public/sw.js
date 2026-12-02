@@ -1,4 +1,4 @@
-// CLAUDE.md "Offline at runtime" / SPEC.md: this caches only the built app
+// docs/SPEC.md (offline rules): this caches only the built app
 // shell -- navigations/index.html, hashed /assets/*, /icons/*, and
 // manifest.webmanifest. It must never intercept or cache `/api/*`: that is
 // session-scoped data (auth state, library/asset listings, admin data) and

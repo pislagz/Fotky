@@ -57,6 +57,17 @@ function patches(fetchMock: ReturnType<typeof serve>) {
   return fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH").map(([, init]) => JSON.parse(String(init!.body)));
 }
 
+// Edits a field once the screen has finished loading, and checks the edit stuck before the caller
+// blurs. The screen fires three loads; a late one re-renders the rows, and on a slow runner that
+// landed between change and blur, reverting the field so the blur saw nothing to save (no request).
+async function editWhenSettled(field: HTMLElement, value: string) {
+  await waitFor(() => expect(screen.getByTestId("place-names-status")).toBeInTheDocument());
+  await waitFor(() => {
+    fireEvent.change(field, { target: { value } });
+    expect(field).toHaveValue(value);
+  });
+}
+
 function tipFor(name: string) {
   const button = screen.getByRole("button", { name: `About ${name}` });
   return document.getElementById(button.getAttribute("aria-describedby")!)!;
@@ -331,10 +342,10 @@ describe("SettingsScreen groups", () => {
     render(<SettingsScreen />);
     const field = await screen.findByLabelText("Offline map file");
     expect(field).toHaveValue("/maps/world.pmtiles");
-    fireEvent.change(field, { target: { value: "" } });
+    await editWhenSettled(field, "");
     fireEvent.blur(field);
-    await waitFor(() => expect(patches(fetchMock)).toEqual([{ map_tiles_pmtiles_path: null }]));
-  });
+    await waitFor(() => expect(patches(fetchMock)).toEqual([{ map_tiles_pmtiles_path: null }]), { timeout: 10_000 });
+  }, 20_000); // renders the whole screen; slow CI runners took >5 s (main run on 2026-11-30)
 
   it("Check Now posts once and says when a check is already running", async () => {
     let started = true;
@@ -360,7 +371,7 @@ describe("SettingsScreen allow-list", () => {
     });
     render(<SettingsScreen />);
     const box = await screen.findByDisplayValue("alice@example.ts.net");
-    fireEvent.change(box, { target: { value: "alice@example.ts.net\nbob@example.ts.net\n" } });
+    await editWhenSettled(box, "alice@example.ts.net\nbob@example.ts.net\n");
     fireEvent.blur(box);
     await screen.findByText("Saved");
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT")!;
@@ -375,7 +386,7 @@ describe("SettingsScreen allow-list", () => {
     );
     render(<SettingsScreen />);
     const box = await screen.findByLabelText("Who can open the app");
-    fireEvent.change(box, { target: { value: "someone-else@example.ts.net" } });
+    await editWhenSettled(box, "someone-else@example.ts.net");
     fireEvent.blur(box);
     expect(await screen.findByText(/locked out/)).toBeInTheDocument();
     expect(box).toHaveValue("someone-else@example.ts.net");
