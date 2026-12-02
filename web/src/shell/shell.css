@@ -1747,9 +1747,18 @@ html.has-app-height .shell--mobile {
 
 /* #470: one line per row. The title truncates with an ellipsis; the full
    name is in SidebarLabel's tooltip. */
+.sidebar__label-hit {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* #541: no pointer events, so WebKit's own "full text of truncated text"
+   tooltip (it looks for text-overflow: ellipsis on the hit element) never fires. */
 .sidebar__label {
   flex: 1 1 auto;
   min-width: 0;
+  pointer-events: none;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
