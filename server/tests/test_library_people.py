@@ -232,6 +232,7 @@ def test_migration_19_flags_indexed_libraries_for_reindex(tmp_path):
         conn.execute("ALTER TABLE assets DROP COLUMN place_offline")  # D41
         conn.execute("ALTER TABLE users DROP COLUMN avatar_version")  # 26 (#256)
         conn.execute("ALTER TABLE users DROP COLUMN show_on_profiles")  # 31 (#519)
+        conn.execute("ALTER TABLE sessions DROP COLUMN device_name")  # 35 (#551)
         conn.execute("ALTER TABLE users DROP COLUMN default_library_id")  # 34 (#553)
         conn.execute("ALTER TABLE users DROP COLUMN display_name")  # 33 (#555)
         conn.execute("ALTER TABLE assets DROP COLUMN is_syndicated")  # migration 27

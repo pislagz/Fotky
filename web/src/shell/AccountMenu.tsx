@@ -6,6 +6,7 @@ import ChangePasswordDialog from "./ChangePasswordDialog";
 import DisplayNameDialog from "./DisplayNameDialog";
 import InfoButton from "../help/InfoButton";
 import { Icon } from "./icons";
+import DevicesDialog from "./DevicesDialog";
 import PasskeysDialog from "./PasskeysDialog";
 
 function AccountMenuItems({
@@ -23,6 +24,7 @@ function AccountMenuItems({
   const [changingPassword, setChangingPassword] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [managingPasskeys, setManagingPasskeys] = useState(false);
+  const [managingDevices, setManagingDevices] = useState(false);
   return (
     <>
       <div className="account-menu__identity">
@@ -65,6 +67,11 @@ function AccountMenuItems({
         </button>
         <InfoButton helpKey="passkeys" name="Passkeys" />
       </div>
+      <div className="account-menu__row">
+        <button type="button" onClick={() => setManagingDevices(true)}>
+          Devices
+        </button>
+      </div>
       <button type="button" onClick={onLogout}>
         Log out
       </button>
@@ -98,6 +105,7 @@ function AccountMenuItems({
         />
       )}
       {managingPasskeys && <PasskeysDialog onClose={() => setManagingPasskeys(false)} />}
+      {managingDevices && <DevicesDialog onClose={() => setManagingDevices(false)} />}
     </>
   );
 }

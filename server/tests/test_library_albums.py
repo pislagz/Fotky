@@ -293,6 +293,7 @@ def test_migration_flags_indexed_libraries_for_reindex(tmp_path):
         ):
             conn.execute(f"ALTER TABLE libraries DROP COLUMN {column}")
         conn.execute("ALTER TABLE users DROP COLUMN show_on_profiles")  # 31 (#519)
+        conn.execute("ALTER TABLE sessions DROP COLUMN device_name")  # 35 (#551)
         conn.execute("ALTER TABLE users DROP COLUMN default_library_id")  # 34 (#553)
         conn.execute("ALTER TABLE users DROP COLUMN display_name")  # 33 (#555)
         for column in ("utilities_enabled", "utilities_imports", "utilities_hidden"):

@@ -430,6 +430,18 @@ def create_session(
     return raw_token, lifetime_seconds
 
 
+_DEVICE_TEXT_MAX = 300
+
+
+def _device_text(request: Request | None) -> str | None:
+    """The browser's User-Agent, kept so Settings can say "Safari on iPhone".
+    Nothing reads it for access decisions."""
+    if request is None:
+        return None
+    text = request.headers.get("user-agent", "").strip()
+    return text[:_DEVICE_TEXT_MAX] or None
+
+
 def start_session(
     conn: sqlite3.Connection,
     response: Response,
@@ -444,7 +456,11 @@ def start_session(
     # The admin can turn the option off; a client that still sends it is ignored.
     remember_me = remember_me and keep_signed_in_mode(conn) != "disabled"
     raw_token, max_age = create_session(
-        conn, user_id, client=client, remember_me=remember_me
+        conn,
+        user_id,
+        client=client,
+        remember_me=remember_me,
+        device=_device_text(request),
     )
     response.set_cookie(
         key=COOKIE_NAME,

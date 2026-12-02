@@ -326,6 +326,7 @@ def test_migration_21_flags_indexed_libraries_for_reindex(tmp_path):
         db.execute("ALTER TABLE assets DROP COLUMN place_offline")  # D41
         db.execute("ALTER TABLE users DROP COLUMN avatar_version")  # 26 (#256)
         db.execute("ALTER TABLE users DROP COLUMN show_on_profiles")  # 31 (#519)
+        db.execute("ALTER TABLE sessions DROP COLUMN device_name")  # 35 (#551)
         db.execute("ALTER TABLE users DROP COLUMN default_library_id")  # 34 (#553)
         db.execute("ALTER TABLE users DROP COLUMN display_name")  # 33 (#555)
         db.execute("ALTER TABLE assets DROP COLUMN is_syndicated")  # migration 27
@@ -528,6 +529,7 @@ def test_migration_25_flags_indexed_libraries_for_reindex(tmp_path):
     try:
         db.execute("ALTER TABLE users DROP COLUMN avatar_version")  # 26 (#256)
         db.execute("ALTER TABLE users DROP COLUMN show_on_profiles")  # 31 (#519)
+        db.execute("ALTER TABLE sessions DROP COLUMN device_name")  # 35 (#551)
         db.execute("ALTER TABLE users DROP COLUMN default_library_id")  # 34 (#553)
         db.execute("ALTER TABLE users DROP COLUMN display_name")  # 33 (#555)
         db.execute("ALTER TABLE assets DROP COLUMN is_syndicated")  # 27

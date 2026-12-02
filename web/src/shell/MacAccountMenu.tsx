@@ -13,6 +13,7 @@ import AvatarPicker from "./AvatarPicker";
 import ChangePasswordDialog from "./ChangePasswordDialog";
 import DisplayNameDialog from "./DisplayNameDialog";
 import { PHOTO_FORMAT_FOOTER_MAC, PHOTO_FORMAT_LABEL, TRANSFER_FORMAT_OPTIONS, useTransferFormat } from "./export/transferFormat";
+import DevicesDialog from "./DevicesDialog";
 import PasskeysDialog from "./PasskeysDialog";
 
 type SubmenuKey = "library" | "defaultLibrary" | "format";
@@ -76,6 +77,7 @@ export default function MacAccountMenu({
   const [changingPassword, setChangingPassword] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [managingPasskeys, setManagingPasskeys] = useState(false);
+  const [managingDevices, setManagingDevices] = useState(false);
   const [choosingAvatar, setChoosingAvatar] = useState(false);
   const [transferFormat, setTransferFormat] = useTransferFormat();
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -394,6 +396,7 @@ export default function MacAccountMenu({
             {item("Display Name…", act(() => setEditingName(true)))}
             {me.has_password !== false && item("Change Password…", act(() => setChangingPassword(true)))}
             {item("Passkeys…", act(() => setManagingPasskeys(true)))}
+            {item("Devices…", act(() => setManagingDevices(true)))}
             <div role="separator" className="mac-menu__separator" />
             {item("Log Out", act(onLogout))}
           </div>,
@@ -422,6 +425,14 @@ export default function MacAccountMenu({
         <ChangePasswordDialog
           onClose={() => {
             setChangingPassword(false);
+            triggerRef.current?.focus();
+          }}
+        />
+      )}
+      {managingDevices && (
+        <DevicesDialog
+          onClose={() => {
+            setManagingDevices(false);
             triggerRef.current?.focus();
           }}
         />
