@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { viewerKeyAction } from "./viewerKeys";
+import { escapeStep, viewerKeyAction } from "./viewerKeys";
 
 function ev(key: string, target: EventTarget | null, extra: Record<string, boolean> = {}) {
   return { key, target, defaultPrevented: false, metaKey: false, ctrlKey: false, altKey: false, ...extra };
@@ -62,5 +62,17 @@ describe("viewerKeyAction", () => {
     expect(viewerKeyAction(ev("Escape", document.body, { defaultPrevented: true }), null)).toBeNull();
     expect(viewerKeyAction(ev("ArrowLeft", document.body, { metaKey: true }), null)).toBeNull();
     expect(viewerKeyAction(ev("ArrowLeft", document.body, { altKey: true }), null)).toBeNull();
+  });
+});
+
+describe("escapeStep (#548c)", () => {
+  it("closes the Info pane first, in grid and photo view", () => {
+    expect(escapeStep({ infoOpen: true, viewerOpen: true, hasSelection: false })).toBe("close-info");
+    expect(escapeStep({ infoOpen: true, viewerOpen: false, hasSelection: true })).toBe("close-info");
+  });
+  it("then the photo view closes, or the grid selection clears", () => {
+    expect(escapeStep({ infoOpen: false, viewerOpen: true, hasSelection: true })).toBe("close-viewer");
+    expect(escapeStep({ infoOpen: false, viewerOpen: false, hasSelection: true })).toBe("clear-selection");
+    expect(escapeStep({ infoOpen: false, viewerOpen: false, hasSelection: false })).toBeNull();
   });
 });

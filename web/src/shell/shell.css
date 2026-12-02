@@ -3300,31 +3300,89 @@ html.has-app-height .shell--mobile {
   margin: var(--space-6) 0 var(--space-10);
 }
 
+/* #548: Info is a sheet under the photo. Nothing here changes layout while a
+   finger is down: `--info-p` (0 closed .. 1 open) is written by the gesture and
+   only transforms and opacities read it, so the drag follows the finger 1:1 on
+   the compositor. `--info-photo-scale` and `--info-top` are measured once when
+   the sheet mounts. */
+.mobile-viewer.has-info {
+  --info-p: 0;
+  background-color: color-mix(in srgb, var(--color-black) calc(var(--info-p) * 100%), var(--color-bg));
+}
+
+.mobile-viewer.has-info .mobile-viewer__stage {
+  transform-origin: 50% 0;
+  transform: scale(calc(1 - var(--info-p) * (1 - var(--info-photo-scale, 0.42))));
+  will-change: transform;
+}
+
+.mobile-viewer.has-info .mobile-viewer__topbar,
+.mobile-viewer.has-info .mobile-viewer__filmstrip {
+  opacity: calc(1 - var(--info-p));
+  pointer-events: none;
+}
+
+.mobile-viewer.has-info.is-info-open .mobile-viewer__topbar,
+.mobile-viewer.has-info.is-info-open .mobile-viewer__filmstrip {
+  visibility: hidden;
+}
+
+.mobile-viewer.has-info .mobile-viewer__bottombar {
+  position: relative;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.mobile-viewer.has-info .mobile-viewer__icon-row > * {
+  pointer-events: auto;
+}
+
+.mobile-viewer[data-info-motion="settle"],
+.mobile-viewer[data-info-motion="settle"] .mobile-viewer__stage,
+.mobile-viewer[data-info-motion="settle"] .mobile-viewer__info-sheet,
+.mobile-viewer[data-info-motion="settle"] .mobile-viewer__topbar,
+.mobile-viewer[data-info-motion="settle"] .mobile-viewer__filmstrip {
+  transition-duration: var(--dur-sheet);
+  transition-timing-function: var(--ease-slide);
+}
+
+.mobile-viewer[data-info-motion="settle"] .mobile-viewer__stage,
+.mobile-viewer[data-info-motion="settle"] .mobile-viewer__info-sheet {
+  transition-property: transform;
+}
+
+.mobile-viewer[data-info-motion="settle"] {
+  transition-property: background-color;
+}
+
+.mobile-viewer[data-info-motion="settle"] .mobile-viewer__topbar,
+.mobile-viewer[data-info-motion="settle"] .mobile-viewer__filmstrip {
+  transition-property: opacity;
+}
+
+.mobile-viewer[data-info-motion="drag"],
+.mobile-viewer[data-info-motion="drag"] * {
+  transition: none;
+}
+
 .mobile-viewer__info-sheet {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  max-height: 60%;
+  top: var(--info-top, 42dvh);
+  z-index: 1;
   overflow-y: auto;
-  /* Opaque (#112): at 95% the icon row and filmstrip thumbs showed through. */
-  z-index: 2;
-  background: var(--surface-dark);
-  /* The viewer's own text colour is dark in light mode; the sheet is always dark. */
+  overscroll-behavior: contain;
+  /* Vertical pans scroll the cards; the sheet's own drag runs from touch
+     handlers only while the cards are scrolled to the top. */
+  touch-action: pan-y;
+  transform: translateY(calc((1 - var(--info-p, 0)) * 100%));
+  will-change: transform;
+  background: var(--surface-black);
+  /* The viewer's own text colour is dark in light mode; Info is always dark. */
   color: var(--color-white);
-  border-radius: var(--radius-14) var(--radius-14) 0 0;
-  padding: var(--space-16);
-  animation: sheet-in var(--dur-slide) var(--ease-slide);
-}
-
-.mobile-viewer__info-sheet-close {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  border: none;
-  background: transparent;
-  color: var(--color-white);
-  cursor: default;
+  padding: var(--space-16) var(--space-16) calc(96px + env(safe-area-inset-bottom));
 }
 
 .mobile-viewer__info-rows__row {
@@ -3351,8 +3409,17 @@ html.has-app-height .shell--mobile {
   inset: 0;
   z-index: 10;
   display: flex;
+  flex-direction: column;
   background: var(--color-viewer-bg);
   color: var(--color-label);
+}
+
+/* #548c: the top bar spans the window; the photo and the Info pane share the
+   row under it, so the pane never runs up beside the bar. */
+.desktop-viewer__content {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
 }
 
 .desktop-viewer__main {
@@ -4887,13 +4954,6 @@ html.has-app-height .shell--mobile {
   from {
     opacity: 0;
     transform: scale(var(--scale-dialog));
-  }
-}
-
-@keyframes sheet-in {
-  from {
-    opacity: 0;
-    transform: translateY(100%);
   }
 }
 
@@ -6608,4 +6668,143 @@ textarea,
   border-radius: var(--radius-14);
   border: 0;
   background: var(--color-card);
+}
+
+/* #548/#554: Info cards, shared by the iPhone sheet and the desktop side
+   panel. Always dark, like iOS Photos' info panel, in both colour schemes. */
+.info-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  color: var(--color-white);
+}
+
+.info-card {
+  background: var(--surface-dark);
+  border-radius: var(--radius-22);
+  overflow: hidden;
+  font-size: var(--font-size-body-sm);
+}
+
+.info-card__primary {
+  color: var(--color-white);
+  font-size: var(--font-size-body-sm);
+}
+
+.info-card__secondary,
+.info-card__lens,
+.info-card__label {
+  color: var(--color-on-dark-secondary);
+}
+
+.info-card__label {
+  font-size: var(--font-size-footnote);
+}
+
+.info-card > :where(.info-card__primary, .info-card__secondary) {
+  padding-inline: var(--space-16);
+}
+
+.info-card > .info-card__primary {
+  padding-top: var(--space-12);
+}
+
+.info-card > .info-card__secondary {
+  padding-bottom: var(--space-12);
+}
+
+.info-card__row {
+  padding: var(--space-12) var(--space-16);
+}
+
+.info-card__row + .info-card__row,
+.info-card__strip {
+  border-top: 0.5px solid var(--color-on-dark-line);
+}
+
+.info-card__camera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.info-card__badge {
+  flex: none;
+  padding: var(--space-2) var(--space-10);
+  border-radius: var(--radius-pill);
+  background: var(--surface-dark-raised);
+  font-size: var(--font-size-footnote);
+}
+
+.info-card__strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-12) 0;
+  color: var(--color-on-dark-secondary);
+  font-size: var(--font-size-footnote);
+  font-variant-numeric: tabular-nums;
+}
+
+.info-card__cell {
+  flex: 1 1 0;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.info-card__cell + .info-card__cell {
+  border-left: 0.5px solid var(--color-on-dark-line);
+}
+
+.info-card--map .map-mini {
+  margin-top: 0;
+  height: 150px;
+  border-radius: 0;
+}
+
+.info-card--map .map-mini__off-note {
+  margin: 0;
+  padding: var(--space-12) var(--space-16) 0;
+  color: var(--color-on-dark-secondary);
+}
+
+.info-card__place {
+  padding: var(--space-12) var(--space-16);
+  color: var(--color-link-on-dark);
+}
+
+/* The desktop panel is a column next to the photo (iPad landscape style). */
+.desktop-viewer__info-panel {
+  width: 340px;
+  flex: 0 0 340px;
+  background: var(--surface-black);
+  color: var(--color-white);
+  padding: var(--space-12);
+}
+
+.desktop-viewer__info-panel .viewer-info-note {
+  color: var(--color-on-dark-secondary);
+}
+
+/* #548c: the grid's Info pane is the same dark cards as the photo view's,
+   in the body row under the toolbar (never full window height). */
+.desktop-library__info-panel {
+  flex: 0 0 340px;
+  width: 340px;
+  box-sizing: border-box;
+  background: var(--surface-black);
+  color: var(--color-white);
+  border-left: 0;
+  padding: var(--space-12);
+}
+
+.desktop-library__info-panel .viewer-info-note,
+.desktop-library__info-panel .desktop-library__info-empty,
+.desktop-library__info-panel .desktop-library__info-rows__row dt {
+  color: var(--color-on-dark-secondary);
+}
+
+.desktop-library__info-panel .desktop-library__info-rows__row {
+  border-bottom-color: var(--color-on-dark-line);
 }
