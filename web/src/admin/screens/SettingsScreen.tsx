@@ -242,6 +242,20 @@ function SwitchRow({
   );
 }
 
+// A text draft that restarts from the stored value whenever that value changes.
+// Done while rendering, not in an effect: an effect also runs once after mount,
+// and if the user had already typed by then it would put the old value back
+// and the edit would be lost on blur.
+function useDraftFrom(stored: string) {
+  const [draft, setDraft] = useState(stored);
+  const [seen, setSeen] = useState(stored);
+  if (seen !== stored) {
+    setSeen(stored);
+    setDraft(stored);
+  }
+  return [draft, setDraft] as const;
+}
+
 function TextRow({
   label,
   help,
@@ -257,8 +271,7 @@ function TextRow({
   placeholder?: string;
   onSave: (next: string) => Promise<unknown>;
 }) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
+  const [draft, setDraft] = useDraftFrom(value);
   return (
     <SettingRow label={label} help={help} name={name}>
       {(run) => (
@@ -279,8 +292,7 @@ function TextRow({
 }
 
 function AllowlistRow({ identities, onSaved }: { identities: string; onSaved: (text: string) => void }) {
-  const [draft, setDraft] = useState(identities);
-  useEffect(() => setDraft(identities), [identities]);
+  const [draft, setDraft] = useDraftFrom(identities);
   const lines = (text: string) =>
     text
       .split("\n")
