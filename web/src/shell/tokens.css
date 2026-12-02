@@ -201,6 +201,7 @@
   /* Surfaces that stay dark in both appearances (photo viewers and the info
      sheet over them), and the text and lines on them. */
   --surface-dark: #1c1c1e;
+  --surface-black: #000;
   --surface-dark-raised: #2c2c2e;
   --color-on-dark-secondary: rgba(255, 255, 255, 0.6);
   --color-on-dark-line: rgba(255, 255, 255, 0.15);

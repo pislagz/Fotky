@@ -604,6 +604,18 @@ _MIGRATIONS: list[list[str]] = [
     [
         "ALTER TABLE sessions ADD COLUMN device_name TEXT",
     ],
+    # 36 (#548): EXIF strip for the Info sheet, from `photo.exif_info`.
+    # `shutter_speed` is the exposure time in seconds (Photos stores an APEX
+    # value; the indexer converts it). Only a fresh walk can fill them.
+    [
+        "ALTER TABLE assets ADD COLUMN lens_model TEXT",
+        "ALTER TABLE assets ADD COLUMN focal_length REAL",
+        "ALTER TABLE assets ADD COLUMN aperture REAL",
+        "ALTER TABLE assets ADD COLUMN shutter_speed REAL",
+        "ALTER TABLE assets ADD COLUMN iso INTEGER",
+        "ALTER TABLE assets ADD COLUMN exposure_bias REAL",
+        "UPDATE libraries SET reindex_needed = 1 WHERE last_indexed_signature IS NOT NULL",
+    ],
 ]
 
 

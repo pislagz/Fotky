@@ -770,6 +770,48 @@ def test_asset_detail_includes_camera_make_and_model(tmp_path):
         conn.close()
 
 
+def test_asset_detail_includes_exif_strip(tmp_path):
+    conn, client = _client(tmp_path)
+    try:
+        user_id = _create_user(conn, "alice")
+        library_id = _create_library(conn, "L1", path=tmp_path / "L1.photoslibrary")
+        _assign(conn, user_id, library_id)
+        _insert_asset(
+            conn,
+            library_id,
+            "a",
+            lens_model="Telephoto Camera",
+            focal_length=77.0,
+            aperture=2.8,
+            shutter_speed=0.0125,
+            iso=640,
+            exposure_bias=0.1,
+        )
+        _insert_asset(conn, library_id, "bare")
+        _login(client, "alice")
+
+        body = client.get(f"/api/libraries/{library_id}/assets/a").json()
+        bare = client.get(f"/api/libraries/{library_id}/assets/bare").json()
+
+        assert body["lens_model"] == "Telephoto Camera"
+        assert body["focal_length"] == 77.0
+        assert body["aperture"] == 2.8
+        assert body["shutter_speed"] == 0.0125
+        assert body["iso"] == 640
+        assert body["exposure_bias"] == 0.1
+        assert bare["iso"] is None and bare["lens_model"] is None
+    finally:
+        conn.close()
+
+
+def test_exposure_seconds_converts_apex():
+    from photos_viewer.indexer import _exposure_seconds
+
+    assert _exposure_seconds(None) is None
+    assert _exposure_seconds(0.0) == 1.0
+    assert abs(_exposure_seconds(6.0) - 1 / 64) < 1e-9
+
+
 def test_asset_detail_cross_library_asset_id_404s(tmp_path):
     conn, client = _client(tmp_path)
     try:

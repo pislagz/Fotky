@@ -236,6 +236,18 @@ def test_migration_19_flags_indexed_libraries_for_reindex(tmp_path):
         conn.execute("ALTER TABLE users DROP COLUMN default_library_id")  # 34 (#553)
         conn.execute("ALTER TABLE users DROP COLUMN display_name")  # 33 (#555)
         conn.execute("ALTER TABLE assets DROP COLUMN is_syndicated")  # migration 27
+        conn.execute("ALTER TABLE assets DROP COLUMN lens_model")  # migration 36 (#548)
+        conn.execute(
+            "ALTER TABLE assets DROP COLUMN focal_length"
+        )  # migration 36 (#548)
+        conn.execute("ALTER TABLE assets DROP COLUMN aperture")  # migration 36 (#548)
+        conn.execute(
+            "ALTER TABLE assets DROP COLUMN shutter_speed"
+        )  # migration 36 (#548)
+        conn.execute("ALTER TABLE assets DROP COLUMN iso")  # migration 36 (#548)
+        conn.execute(
+            "ALTER TABLE assets DROP COLUMN exposure_bias"
+        )  # migration 36 (#548)
         for column in (  # migration 28 (#461)
             "indexed_identity",
             "in_place_since",

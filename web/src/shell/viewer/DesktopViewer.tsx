@@ -9,8 +9,8 @@ import DownloadMenu from "../export/DownloadMenu";
 import ProgressRing from "../export/ProgressRing";
 import TransferHud from "../export/TransferHud";
 import { useDesktopTransfer } from "../export/useDesktopTransfer";
-import MiniMap from "../map/MiniMap";
-import { InfoRows, OriginalMissingNote, OriginalOutsideNote } from "./InfoRows";
+import { InfoCards } from "./InfoCards";
+import { OriginalMissingNote, OriginalOutsideNote } from "./InfoRows";
 import { useAssetDetailState } from "./useAssetDetail";
 import { useViewerMedia } from "./useViewerMedia";
 import { thumbnailFor, useFocusScope } from "./focusScope";
@@ -22,7 +22,7 @@ import { gridThumbUrl, previewThumbUrl } from "./mediaUrls";
 import { ViewerStill } from "./ViewerStill";
 import * as g from "./gestures";
 import { listenTrackpadPinch, PINCH_SMOOTH_MS } from "../trackpadPinch";
-import { buildInfoRows, formatShortPlaceName } from "./viewerInfo";
+import { formatShortPlaceName } from "./viewerInfo";
 import { type ViewerTitle, formatDesktopTitle } from "./viewerTitle";
 import { useChromeVisibility } from "./useChromeVisibility";
 import { viewerKeyAction } from "./viewerKeys";
@@ -316,7 +316,6 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
   }
 
   if (!item) return null;
-  const infoRows = detail ? buildInfoRows(detail, { includeFile: true }) : [];
   const slide = paging ? `transform ${g.PAGE_SETTLE_MS}ms ${g.PAGE_SETTLE_EASE}` : undefined;
   // Horizontal offset of the neighbouring photos: they ride along with a fit
   // drag, and stay parked off-stage while zoomed.
@@ -515,10 +514,7 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
       {infoOpen && (
         <div className="desktop-viewer__info-panel" data-testid="viewer-info-panel">
           <OriginalMissingNote available={detail?.original_available} className="viewer-info-note desktop-viewer__info-note" />
-          <InfoRows rows={infoRows} className="desktop-viewer__info-rows" />
-          {detail?.latitude != null && detail.longitude != null && (
-            <MiniMap latitude={detail.latitude} longitude={detail.longitude} />
-          )}
+          <InfoCards detail={detail} />
         </div>
       )}
       <TransferHud flow={transfer.flow} layout="desktop" />
