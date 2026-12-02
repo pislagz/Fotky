@@ -177,6 +177,8 @@ export interface UserResponse {
   show_on_profiles?: boolean;
   // #555: null = not set.
   display_name?: string | null;
+  // #553: the library the app opens for this person (effective, never one they can't see).
+  default_library_id?: number | null;
 }
 
 export interface FamilyLoginSettings {
@@ -208,6 +210,7 @@ export interface UserUpdate {
   show_on_profiles?: boolean;
   // "" clears it.
   display_name?: string;
+  default_library_id?: number;
 }
 
 export function updateUser(username: string, update: UserUpdate): Promise<UserResponse> {

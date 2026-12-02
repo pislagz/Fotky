@@ -52,6 +52,8 @@ class UserUpdateRequest(BaseModel):
     show_on_profiles: bool | None = None
     # #555: "" or null-with-field-set clears it.
     display_name: session_auth.DisplayName | None = None
+    # #553: must be a library the user can see.
+    default_library_id: int | None = None
 
     @model_validator(mode="after")
     def _password_xor_remove(self) -> UserUpdateRequest:
@@ -71,6 +73,8 @@ class UserResponse(BaseModel):
     has_password: bool = True
     show_on_profiles: bool = True
     display_name: str | None = None
+    # #553: effective default (chosen one, else first library), None = no library.
+    default_library_id: int | None = None
 
 
 def _to_user_response(
@@ -90,6 +94,11 @@ def _to_user_response(
         has_password=bool(row["password_hash"]),
         show_on_profiles=bool(row["show_on_profiles"]),
         display_name=row["display_name"],
+        default_library_id=(
+            app_db.effective_default_library_id(db, row["id"])
+            if db is not None
+            else None
+        ),
     )
 
 
@@ -230,6 +239,19 @@ def update_user(
             (payload.display_name or None, target["id"]),
         )
         changed_fields.append("display_name")
+    if payload.default_library_id is not None:
+        if not db.execute(
+            "SELECT 1 FROM library_assignments WHERE user_id = ? AND library_id = ?",
+            (target["id"], payload.default_library_id),
+        ).fetchone():
+            raise HTTPException(
+                status_code=400, detail="that user cannot see this library"
+            )
+        db.execute(
+            "UPDATE users SET default_library_id = ? WHERE id = ?",
+            (payload.default_library_id, target["id"]),
+        )
+        changed_fields.append("default_library")
     if payload.password is not None or payload.remove_password:
         new_hash = (
             session_auth.hash_password(payload.password)
