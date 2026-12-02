@@ -29,6 +29,7 @@ import { fadeGhost, reducedMotion, resetLayer, scaleLayer, snapBack, tokenMs } f
 import { DEFAULT_COLUMNS, type GridColumns, levelAfter, levelIndex, ZOOM_LEVELS, stepsForScale } from "./zoomLevels";
 import { shouldKeepEndAboveBar } from "./selectBarShift";
 import { useSwipeSelect } from "./useSwipeSelect";
+import { useTouchTap } from "./useTouchTap";
 import FadeImage from "./FadeImage";
 import SharpImage from "./SharpImage";
 import { sharpSizeFor } from "./gridMetrics";
@@ -55,6 +56,7 @@ export default function MobileLibrary({
   showAssetId,
   onShowAssetDone,
   resetSignal = 0,
+  active = true,
   album,
   isAdmin = false,
   nav,
@@ -68,6 +70,8 @@ export default function MobileLibrary({
   onShowAssetDone?: () => void;
   // Bumped by the shell when the already-active Library tab is tapped again.
   resetSignal?: number;
+  // False while the shell keeps this grid mounted but hidden behind another tab (#550).
+  active?: boolean;
   // P2.1: an album's id (or `smart:<slug>`). Lists only that album, as one
   // All Photos grid -- no Years/Months/Days switch, no summary.
   album?: string;
@@ -80,6 +84,7 @@ export default function MobileLibrary({
   const [view, setView] = useState<ViewKey>("all");
   const viewRef = useRef(view);
   viewRef.current = view;
+  const lastTop = useRef<number | null>(null);
   // Set when a Day card is tapped: All Photos scrolls to that day once the
   // pages back to it are loaded.
   const [pendingDayKey, setPendingDayKey] = useState<string | null>(null);
@@ -188,6 +193,7 @@ export default function MobileLibrary({
       setPendingDayKey(null);
       setPendingScrollKey(null);
       setAnchorDay(null);
+      lastTop.current = null;
       const element = scrollRef.current;
       if (element) element.scrollTop = target !== "all" || oldestFirst ? element.scrollHeight : 0;
     },
@@ -202,11 +208,6 @@ export default function MobileLibrary({
     backToNewest(view);
   }, [filterKey, backToNewest, view]);
   const lastResetSignal = useRef(resetSignal);
-  useEffect(() => {
-    if (lastResetSignal.current === resetSignal) return;
-    lastResetSignal.current = resetSignal;
-    backToNewest(viewRef.current);
-  }, [resetSignal, backToNewest]);
 
   // Set right before drilling Years -> Months, so Months can land on the
   // tapped year's first card.
@@ -276,6 +277,27 @@ export default function MobileLibrary({
       if (index !== -1) setOpenIndex(index);
     },
     [items, selectMode, toggleSelected],
+  );
+
+  // iPhone: a tile opens when the finger lifts (useTouchTap.ts), because iOS
+  // can deliver a tap's touches without ever sending its click. If the click
+  // does come for the same tile, it is ignored for a moment so a tap never
+  // acts twice (it would toggle a selection back off in Select mode).
+  const lastTouchTap = useRef<{ id: string; at: number } | null>(null);
+  const itemsById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
+  useTouchTap(scrollRef, (id) => {
+    const item = itemsById.get(id);
+    if (!item) return;
+    lastTouchTap.current = { id, at: performance.now() };
+    openItem(item);
+  });
+  const clickItem = useCallback(
+    (item: AssetListItem) => {
+      const last = lastTouchTap.current;
+      if (last && last.id === item.id && performance.now() - last.at < 800) return;
+      openItem(item);
+    },
+    [openItem],
   );
 
   // A Year tile scrolls Months to that year; a Month tile anchors Days to
@@ -403,21 +425,79 @@ export default function MobileLibrary({
     estimateSize: (index) => rowSize(rows[index]),
     overscan: 6,
   });
-  const { scrollToEnd: scrollToLoadedEnd } = useOldestFirstScroll({
+  const { scrollToEnd: scrollToLoadedEnd, glideOnNextEnd } = useOldestFirstScroll({
     scrollRef,
     rows,
     rowSize,
     ready: oldestFirst && !isTileView && containerWidth > 0,
     holdEnd: pendingDayKey !== null,
+    savedTop: lastTop,
   });
   // The newest photos are past an anchored window: reload from the newest.
   const scrollToEnd = useCallback(
     (smooth?: boolean) => {
-      if (hasNewer) setAnchorDay(null);
-      else scrollToLoadedEnd(smooth);
+      if (hasNewer) {
+        if (smooth) glideOnNextEnd();
+        setAnchorDay(null);
+      } else scrollToLoadedEnd(smooth);
     },
-    [hasNewer, scrollToLoadedEnd],
+    [hasNewer, scrollToLoadedEnd, glideOnNextEnd],
   );
+  // Library tab re-tap: glide to the newest photos (#146, #550).
+  useEffect(() => {
+    if (lastResetSignal.current === resetSignal) return;
+    lastResetSignal.current = resetSignal;
+    lastTop.current = null;
+    if (oldestFirst && viewRef.current === "all") {
+      setPendingDayKey(null);
+      setPendingScrollKey(null);
+      scrollToEnd(true);
+    } else backToNewest(viewRef.current);
+  }, [resetSignal, backToNewest, scrollToEnd, oldestFirst]);
+  // #550: the grid stays mounted while another tab shows, and a hidden element
+  // loses its scroll offset. Remember where the user last scrolled to (never a
+  // position from before a jump to the newest, which clears it) and put the
+  // grid back exactly there when the tab returns.
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element) return;
+    const remember = () => {
+      if (activeRef.current && !restorePending.current && element.getBoundingClientRect().width > 0) lastTop.current = Math.min(element.scrollTop, Math.max(0, element.scrollHeight - element.clientHeight));
+    };
+    element.addEventListener("scroll", remember, { passive: true });
+    return () => element.removeEventListener("scroll", remember);
+  }, []);
+  // Set on the render that shows the tab again; cleared once the grid has a
+  // width again (the resize observer reports it a render later) and is placed.
+  const restorePending = useRef(false);
+  const wasActive = useRef(active);
+  if (active && !wasActive.current) restorePending.current = true;
+  wasActive.current = active;
+  useLayoutEffect(() => {
+    const element = scrollRef.current;
+    if (!active || !restorePending.current || !element || containerWidth === 0) return;
+    const place = () => {
+      restorePending.current = false;
+      element.scrollTop = lastTop.current ?? (oldestFirst && !isTileView ? element.scrollHeight : 0);
+      // The virtualizer follows the scroll event; send it now, as the landing scroll does.
+      element.dispatchEvent(new Event("scroll"));
+    };
+    const target = lastTop.current;
+    // The rows lay out a few frames after the width is back; a shorter scroller
+    // would clamp the offset to the top. Wait for it (briefly), then place.
+    if (target === null || element.scrollHeight - element.clientHeight >= target) {
+      place();
+      return;
+    }
+    let frames = 0;
+    let frame = requestAnimationFrame(function check() {
+      if (element.scrollHeight - element.clientHeight >= target || ++frames > 90) place();
+      else frame = requestAnimationFrame(check);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active, containerWidth, oldestFirst, isTileView]);
   useEffect(() => {
     if (isTileView && !pendingOpen) setAnchorDay(null);
   }, [isTileView, pendingOpen]);
@@ -496,7 +576,7 @@ export default function MobileLibrary({
 
   useEffect(() => {
     // Years/Months never page -- `/summary` already carries every bucket.
-    if (isTileView) return;
+    if (isTileView || !active) return;
     const last = virtualRows[virtualRows.length - 1];
     if (!last || loading || done) return;
     // Landing on a day: the landing loads the older pages it needs itself.
@@ -507,7 +587,7 @@ export default function MobileLibrary({
     if (oldestFirst && top !== undefined && Math.abs((rowVirtualizer.scrollOffset ?? 0) - top) > 1) return;
     // Oldest first: the unloaded pages are above the first row.
     if (oldestFirst ? virtualRows[0].index <= LOAD_MORE_ROW_MARGIN : last.index >= rows.length - 1 - LOAD_MORE_ROW_MARGIN) loadMore();
-  }, [isTileView, virtualRows, rows.length, loading, done, loadMore, oldestFirst, pendingDayKey, rowVirtualizer]);
+  }, [isTileView, active, virtualRows, rows.length, loading, done, loadMore, oldestFirst, pendingDayKey, rowVirtualizer]);
 
   // An anchored window ends before the newest photos: load them on the way down.
   useEffect(() => {
@@ -613,6 +693,7 @@ export default function MobileLibrary({
                 if (item.key === "all" && view === "all" && scrollRef.current) {
                   setPendingDayKey(null);
                   setPendingScrollKey(null);
+                  lastTop.current = null;
                   if (oldestFirst) {
                     scrollToEnd(true);
                   } else {
@@ -713,7 +794,7 @@ export default function MobileLibrary({
                       data-asset-id={hero.id}
                       loading="lazy"
                       className="mobile-library__feature-image"
-                      onClick={() => openItem(hero)}
+                      onClick={() => clickItem(hero)}
                     />
                     <div className="mobile-library__feature-caption">{row.label}</div>
                     {selectMode && <CheckBadge prefix="mobile-library" selected={selectedIds.has(hero.id)} />}
@@ -738,7 +819,7 @@ export default function MobileLibrary({
                         loading="lazy"
                         className="mobile-library__cell"
                         style={{ width: cellSize, height: cellHeight(item), objectFit: wholePhotos ? "contain" : "cover" }}
-                        onClick={() => openItem(item)}
+                        onClick={() => clickItem(item)}
                       />
                       {sharpSize !== "grid" && (
                         <SharpImage src={`/api/libraries/${libraryId}/thumb/${item.id}?size=${sharpSize}`} fit={wholePhotos ? "contain" : "cover"} />

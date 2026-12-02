@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -12,6 +13,13 @@ import { jsonResponse, mockFetch } from "./testHelpers";
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+// findBy* resolves as soon as the DOM changes, which can be before React has
+// flushed the passive effect that attaches the window keydown listener.
+// Flush it explicitly so a key press can't race the listener.
+async function settleEffects() {
+  await act(async () => {});
+}
 
 describe("AdminApp", () => {
   it("shows a sign-in form when there is no session", async () => {
@@ -319,6 +327,7 @@ describe("AdminApp", () => {
       const assign = stubAssign();
       render(<AdminApp />);
       await screen.findByRole("heading", { name: "Libraries" });
+      await settleEffects();
       fireEvent.keyDown(document.body, { key: "Escape" });
       expect(assign).toHaveBeenCalledWith("/");
     });
@@ -328,6 +337,7 @@ describe("AdminApp", () => {
       const assign = stubAssign();
       render(<AdminApp />);
       await screen.findByRole("heading", { name: "Libraries" });
+      await settleEffects();
       const field = document.createElement("input");
       document.body.appendChild(field);
       fireEvent.keyDown(field, { key: "Escape" });

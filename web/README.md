@@ -1,6 +1,6 @@
 # Web
 
-Vite, React, and TypeScript. One app, two layouts, chosen by viewport and pointer, with a setting to override. The spec allows Svelte; this handoff uses React. See `CLAUDE.md`.
+Vite, React, and TypeScript. One app, two layouts, chosen by viewport and pointer, with a setting to override. The spec allows Svelte; this project uses React.
 
 P1.1 created the skeleton below: `index.html`, `package.json`, `tsconfig.json` (`strict`), `vite.config.ts` (Vitest config lives here too), and `src/main.tsx` / `src/App.tsx` with a placeholder `App.test.tsx`. Everything past `App.tsx` is still planned, landing with the layouts, admin screens, and viewer in later P1.x issues:
 
