@@ -1,4 +1,4 @@
-# Project: Private Photos Viewer
+# Project: Fotky (private Photos viewer)
 
 Multiple `.photoslibrary` files → web app for iPhone (PWA, iOS 17 Photos style) and desktop (macOS Sequoia Photos style), over the home network or Tailscale.
 
