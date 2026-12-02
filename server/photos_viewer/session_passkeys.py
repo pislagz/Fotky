@@ -58,7 +58,7 @@ logger = logging.getLogger(__name__)
 
 _RP_ID_ENV = "PHOTOS_VIEWER_WEBAUTHN_RP_ID"
 _ORIGINS_ENV = "PHOTOS_VIEWER_WEBAUTHN_ORIGINS"
-_RP_NAME = "Photos Viewer"
+_RP_NAME = "Fotky"
 
 CHALLENGE_LIFETIME_SECONDS = 120
 # Unauthenticated login/options calls create rows; keep the table bounded.

@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -319,6 +320,9 @@ describe("AdminApp", () => {
       const assign = stubAssign();
       render(<AdminApp />);
       await screen.findByRole("heading", { name: "Libraries" });
+      // The Esc listener is attached in a passive effect after the commit that
+      // shows the heading; flush it so the key cannot land before it exists.
+      await act(async () => {});
       fireEvent.keyDown(document.body, { key: "Escape" });
       expect(assign).toHaveBeenCalledWith("/");
     });
@@ -328,6 +332,9 @@ describe("AdminApp", () => {
       const assign = stubAssign();
       render(<AdminApp />);
       await screen.findByRole("heading", { name: "Libraries" });
+      // The Esc listener is attached in a passive effect after the commit that
+      // shows the heading; flush it so the key cannot land before it exists.
+      await act(async () => {});
       const field = document.createElement("input");
       document.body.appendChild(field);
       fireEvent.keyDown(field, { key: "Escape" });
