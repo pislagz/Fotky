@@ -472,8 +472,6 @@ describe("MobileLibrary", () => {
       ...Array.from({ length: 20 }, (_, i) => makeItem(`jan22-${i}`, `2022-01-${String(20 - i).padStart(2, "0")}T10:00:00`)),
     ];
     mockAssets(items);
-    const scrollIntoView = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoView;
 
     render(<MobileLibrary libraryId={1} />);
     await screen.findAllByRole("img");
@@ -487,11 +485,12 @@ describe("MobileLibrary", () => {
 
     expect(screen.queryByTestId("mobile-viewer")).toBeNull();
     await waitFor(() => expect(screen.getByRole("tab", { name: "Months" })).toHaveAttribute("aria-selected", "true"));
+    // Oldest on top: the drill-down lands on 2022's own first month, header
+    // and first day card, instead of the default newest-at-the-bottom position.
+    // The iPhone list is virtualized (#531), so the newest card is not mounted.
     await waitFor(() => expect(screen.getByText("January 2022")).toBeInTheDocument());
-    // Oldest on top: the drill-down lands on 2022's own first month card
-    // instead of the default newest-at-the-bottom position.
-    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
-    expect(scrollIntoView.mock.contexts[0]).toHaveAttribute("data-period-key", "2022-01-01");
+    expect(document.querySelector('[data-period-key="2022-01-01"]')).not.toBeNull();
+    expect(document.querySelector('[data-period-key="2024-05-10"]')).toBeNull();
   });
 
   it("tapping a Month card lands Days on that month's first day; a Day card opens All Photos at that day (#301)", async () => {
@@ -500,12 +499,19 @@ describe("MobileLibrary", () => {
       ...Array.from({ length: 20 }, (_, i) => makeItem(`jan22-${i}`, `2022-01-${String(20 - i).padStart(2, "0")}T10:00:00`)),
     ];
     mockAssets(items);
-    const scrollIntoView = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoView;
 
     render(<MobileLibrary libraryId={1} />);
     await screen.findAllByRole("img");
+    const scrollEl = screen.getByTestId("library-scroll");
+    // The iPhone card lists are virtualized (#531): scroll to a card to mount it.
+    const scrollListTo = (top: number) => {
+      scrollEl.scrollTop = top;
+      fireEvent.scroll(scrollEl);
+    };
     fireEvent.click(screen.getByRole("tab", { name: "Months" }));
+    // Months opens at the newest day; the oldest month is at the top.
+    await waitFor(() => expect(document.querySelector('[data-period-key="2024-05-10"]')).not.toBeNull());
+    scrollListTo(0);
     await screen.findByText("January 2022");
 
     // Months lists Day cards under month headers; a Day card goes to Days at that day.
@@ -513,13 +519,14 @@ describe("MobileLibrary", () => {
 
     expect(screen.queryByTestId("mobile-viewer")).toBeNull();
     await waitFor(() => expect(screen.getByRole("tab", { name: "Days" })).toHaveAttribute("aria-selected", "true"));
-    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
-    expect(scrollIntoView.mock.contexts[0]).toHaveAttribute("data-period-key", "2022-01-01");
+    // Days lands on that day instead of the newest one.
+    await waitFor(() => expect(document.querySelector('.period-grid--days [data-period-key="2022-01-01"]')).not.toBeNull());
+    expect(document.querySelector('.period-grid--days [data-period-key="2024-05-10"]')).toBeNull();
 
     // All Photos (oldest first, #224) scrolls so that day's photo is at the top of the viewport.
-    fireEvent.click(screen.getByText(/Jan 20, 2022/));
+    scrollListTo(scrollEl.scrollHeight);
+    fireEvent.click(await screen.findByText(/Jan 20, 2022/));
     await waitFor(() => expect(screen.getByRole("tab", { name: "All Photos" })).toHaveAttribute("aria-selected", "true"));
-    const scrollEl = screen.getByTestId("library-scroll");
     await waitFor(() => expect(getThumb("jan22-0")).toBeInTheDocument());
     // jsdom does not clamp scrollTop or fire a scroll event: put the offset where a browser would, then let the grid settle.
     await waitFor(() => {
@@ -566,6 +573,67 @@ describe("MobileLibrary", () => {
     rerender(<MobileLibrary libraryId={1} resetSignal={1} />);
 
     await waitFor(() => expect(scrollEl.scrollTop).toBe(scrollEl.scrollHeight));
+  });
+
+  describe("returning to the Library tab and the newest-photos glide (#550)", () => {
+    const manyItems = Array.from({ length: 60 }, (_, i) => makeItem(`p${i}`, `2024-05-${String(30 - (i % 30)).padStart(2, "0")}T10:00:00`));
+
+    async function renderGrid() {
+      mockAssets(manyItems);
+      const view = render(<MobileLibrary libraryId={1} resetSignal={0} active />);
+      await screen.findAllByRole("img");
+      const scrollEl = screen.getByTestId("library-scroll");
+      await waitFor(() => expect(scrollEl.scrollTop).toBe(scrollEl.scrollHeight));
+      return { ...view, scrollEl };
+    }
+    const scrollTo = (el: HTMLElement, top: number) => {
+      el.scrollTop = top;
+      fireEvent.scroll(el);
+    };
+
+    it("comes back exactly where the user last was after another tab", async () => {
+      const { rerender, scrollEl } = await renderGrid();
+      scrollTo(scrollEl, 5000);
+      rerender(<MobileLibrary libraryId={1} resetSignal={0} active={false} />);
+      scrollEl.scrollTop = 0; // a hidden scroller loses its offset
+      fireEvent.scroll(scrollEl);
+      rerender(<MobileLibrary libraryId={1} resetSignal={0} active />);
+      expect(scrollEl.scrollTop).toBe(5000);
+    });
+
+    it("never returns to a position from before a jump to the newest photos", async () => {
+      const { rerender, scrollEl } = await renderGrid();
+      scrollTo(scrollEl, 5000);
+      rerender(<MobileLibrary libraryId={1} resetSignal={1} active />);
+      await waitFor(() => expect(scrollEl.scrollTop).toBe(scrollEl.scrollHeight));
+      rerender(<MobileLibrary libraryId={1} resetSignal={1} active={false} />);
+      scrollEl.scrollTop = 0;
+      fireEvent.scroll(scrollEl);
+      rerender(<MobileLibrary libraryId={1} resetSignal={1} active />);
+      expect(scrollEl.scrollTop).toBeGreaterThanOrEqual(scrollEl.scrollHeight - scrollEl.clientHeight);
+    });
+
+    it("glides the last screenful to the newest photos on a Library re-tap", async () => {
+      const { rerender, scrollEl } = await renderGrid();
+      const glide = vi.fn();
+      scrollEl.scrollTo = glide as unknown as typeof scrollEl.scrollTo;
+      scrollTo(scrollEl, 5000);
+      rerender(<MobileLibrary libraryId={1} resetSignal={1} active />);
+      expect(glide).toHaveBeenCalledWith({ top: scrollEl.scrollHeight, behavior: "smooth" });
+      // A huge distance: start one screenful above the end, not 5000 px away.
+      expect(scrollEl.scrollTop).toBe(scrollEl.scrollHeight - 2 * scrollEl.clientHeight);
+    });
+
+    it("jumps instantly under Reduce Motion", async () => {
+      vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce"), media: query, addEventListener() {}, removeEventListener() {} }));
+      const { rerender, scrollEl } = await renderGrid();
+      const glide = vi.fn();
+      scrollEl.scrollTo = glide as unknown as typeof scrollEl.scrollTo;
+      scrollTo(scrollEl, 5000);
+      rerender(<MobileLibrary libraryId={1} resetSignal={1} active />);
+      expect(glide).not.toHaveBeenCalled();
+      expect(scrollEl.scrollTop).toBe(scrollEl.scrollHeight);
+    });
   });
 
   it("opens the Viewer on initialAssetId (Copy Link's deep link) and reports it consumed", async () => {
@@ -654,6 +722,71 @@ describe("MobileLibrary", () => {
     await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
     expect(canShare).toHaveBeenCalled();
     expect(share.mock.calls[0][0].files).toHaveLength(2);
+  });
+
+  describe("opening on finger lift (iOS can send a tap's touches without its click)", () => {
+    const tapItems = () => [makeItem("a1", "2024-05-10T10:00:00"), makeItem("a2", "2024-05-09T10:00:00")];
+    const detail = (url: string) => {
+      const match = url.match(/^\/api\/libraries\/1\/assets\/([^/?]+)$/);
+      if (match) return { id: match[1], filename: `${match[1]}.jpg`, original_filename: `${match[1]}.jpg`, date_created: "2024-05-10T10:00:00", width: 100, height: 100, people: [], albums: [] };
+      return undefined;
+    };
+    const tile = async (id: string) =>
+      (await screen.findAllByRole("img")).find((img) => img.getAttribute("data-asset-id") === id) as HTMLImageElement;
+    const lift = (img: HTMLElement, from: [number, number], to: [number, number] = from) => {
+      fireEvent.touchStart(img, { touches: [{ clientX: from[0], clientY: from[1] }] });
+      if (to !== from) fireEvent.touchMove(img, { touches: [{ clientX: to[0], clientY: to[1] }] });
+      fireEvent.touchEnd(img, { touches: [], changedTouches: [{ clientX: to[0], clientY: to[1] }] });
+    };
+
+    it("opens the tapped photo when the finger lifts, with no click at all", async () => {
+      mockLibraryFetch(tapItems(), detail);
+      render(<MobileLibrary libraryId={1} />);
+      lift(await tile("a2"), [40, 40], [41, 42]);
+      expect((await screen.findByTestId("mobile-viewer")).querySelector("img")?.getAttribute("src")).toContain("a2");
+    });
+
+    it("does not open on a touch that moved: that was a scroll", async () => {
+      mockLibraryFetch(tapItems(), detail);
+      render(<MobileLibrary libraryId={1} />);
+      lift(await tile("a2"), [40, 40], [40, 90]);
+      expect(screen.queryByTestId("mobile-viewer")).toBeNull();
+    });
+
+    it("acts once in Select mode when the click still follows the lifted tap", async () => {
+      mockLibraryFetch(tapItems(), detail);
+      render(<MobileLibrary libraryId={1} />);
+      await screen.findAllByRole("img");
+      fireEvent.click(screen.getByText("Select"));
+      const a1 = await tile("a1");
+      // Swipe-to-select looks up the tile under the finger; jsdom has no hit testing.
+      Object.defineProperty(document, "elementFromPoint", { value: () => a1, configurable: true });
+      try {
+        lift(a1, [40, 40]);
+        fireEvent.click(a1);
+      } finally {
+        delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+      }
+      expect(screen.queryByTestId("mobile-viewer")).toBeNull();
+      expect(screen.getByText(/^1 Photo Selected$/)).toBeInTheDocument();
+    });
+
+    it("leaves a short Select-mode swipe to swipe-select: the tile stays selected", async () => {
+      mockLibraryFetch(tapItems(), detail);
+      render(<MobileLibrary libraryId={1} />);
+      await screen.findAllByRole("img");
+      fireEvent.click(screen.getByText("Select"));
+      const a1 = await tile("a1");
+      Object.defineProperty(document, "elementFromPoint", { value: () => a1, configurable: true });
+      try {
+        // 8 px sideways: past swipe-select's start, still inside the tap slop.
+        lift(a1, [40, 40], [48, 40]);
+      } finally {
+        delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+      }
+      expect(screen.queryByTestId("mobile-viewer")).toBeNull();
+      expect(screen.getByText(/^1 Photo Selected$/)).toBeInTheDocument();
+    });
   });
 
   it("has no × deselect button next to the count on mobile; Cancel exits Select mode", async () => {

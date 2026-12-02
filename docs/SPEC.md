@@ -1,4 +1,4 @@
-# Project: Private Photos Viewer
+# Project: Fotky (private Photos viewer)
 
 Multiple `.photoslibrary` files → web app for iPhone (PWA, iOS 17 Photos style) and desktop (macOS Sequoia Photos style), over the home network or Tailscale.
 
@@ -186,7 +186,7 @@ Apple's own iOS 17 tab bar is Library, For You, Albums, Search. This app's bar i
 - **Window structure:** a collapsible left sidebar, a main content area, and a toolbar at the top styled like a macOS window toolbar with translucent materials.
 - **Sidebar:**
   - Library switcher at the top for users with several libraries.
-  - Sections: Library, Favorites, Recently Saved/Added, Map, People (named people first, then unnamed face groups by photo count; all-hidden people left out), Media Types (Videos, Selfies, Live Photos, Portrait, Panoramas, Screenshots, RAW; a type with no items is not listed), Albums with the folder tree, and smart albums.
+  - Sections: Library, Favorites, Recently Saved/Added, Map, People (only the people Photos' own People album shows: at least 10 faces, not hidden in Photos, not kept out of the album; named people first, then unnamed ones by photo count; all-hidden people left out), Media Types (Videos, Selfies, Live Photos, Portrait, Panoramas, Screenshots, RAW; a type with no items is not listed), Albums with the folder tree, and smart albums.
   - Collapsible groups, like Sequoia's sidebar.
   - Account menu at the bottom with the user name, an Admin entry for admins, and Log out.
 - **Toolbar:**
@@ -210,7 +210,7 @@ Apple's own iOS 17 tab bar is Library, For You, Albums, Search. This app's bar i
   - Focus (D59): while the Viewer is open, everything behind it is `inert`, so Tab cannot reach the grid, and focus returns to the thumbnail it was opened from on close; Esc still closes. The iPhone Info sheet does the same for what it covers (toolbar, filmstrip), and Info gets focus back when it closes. The HEIC fallback modal uses the same scope.
   - Title (D41): a photo's name only when a place name exists (Photos' own, else the opt-in offline name); GPS without a name uses the date, and the coordinates stay in the Info panel's Location row.
 - **Map:** full content area with the same basemap source and clustered thumbnails. Clicking a cluster filters the grid. Off, or a missing local file, leaves a blank background under the clusters.
-- **People:** grid of circular faces with names, opening a person's photos. Unnamed face groups follow the named people (by photo count, then group id) and are labelled "Person A", "Person B", … "Person Z", "Person AA", … (bijective base 26, like spreadsheet columns), muted. The server assigns the letters in list order, so the list and the person's page title agree and stay stable between requests (display only).
+- **People:** grid of circular faces with names, opening a person's photos. Only the people Photos' own People album shows are listed, not every face group Photos made (`indexer._people_album_uuids`). Unnamed ones follow the named people (by photo count, then group id) and are labelled "Person A", "Person B", … "Person Z", "Person AA", … (bijective base 26, like spreadsheet columns), muted. The server assigns the letters in list order, so the list and the person's page title agree and stay stable between requests (display only).
 - **Right-click menu:** Download original, Download edited, Copy link (within the app only, never public), and Show in album.
 
 Sequoia's sidebar order changed between macOS 15.0 and 15.4. The screenshots show both. Build the sidebar described in this spec. Use the screenshots for spacing, type, and icon weight. Memories, Featured Photos, Trips, Recently Deleted, Projects, and Shared Albums appear in the screenshots and are out of scope here.

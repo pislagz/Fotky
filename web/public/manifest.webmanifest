@@ -1,6 +1,6 @@
 {
-  "name": "Photos",
-  "short_name": "Photos",
+  "name": "Fotky",
+  "short_name": "Fotky",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

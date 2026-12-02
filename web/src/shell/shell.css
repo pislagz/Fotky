@@ -822,7 +822,17 @@ html.has-app-height .shell--mobile {
   padding: 0 var(--space-4) var(--space-4);
 }
 
-.period-grid--phone .period-grid__header + .period-grid__month {
+/* #531: the iPhone list is virtualized with fixed row heights, mirrored in
+   PeriodCards.tsx: a month header is 14px + a 28px line + 4px, and the first
+   one, right under the large title, drops its top padding. */
+.period-grid--phone .period-grid__month {
+  box-sizing: border-box;
+  line-height: 28px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.period-grid--phone .period-grid__month--first {
   padding-top: 0;
 }
 
@@ -1451,7 +1461,7 @@ html.has-app-height .shell--mobile {
 .login-screen--mobile {
   background: var(--color-bg-grouped);
   align-items: flex-start;
-  padding-top: 72px;
+  padding-top: calc(var(--safe-top) + 72px);
 }
 
 .login-screen--desktop {
@@ -1692,7 +1702,7 @@ html.has-app-height .shell--mobile {
   -webkit-backdrop-filter: var(--blur-thick);
   backdrop-filter: var(--blur-thick);
   border-right: 1px solid var(--color-hairline);
-  padding: 44px var(--space-8) var(--space-12);
+  padding: 44px 0 var(--space-12);
   display: flex;
   flex-direction: column;
 }
@@ -1761,9 +1771,18 @@ html.has-app-height .shell--mobile {
 
 /* #470: one line per row. The title truncates with an ellipsis; the full
    name is in SidebarLabel's tooltip. */
+.sidebar__label-hit {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* #541: no pointer events, so WebKit's own "full text of truncated text"
+   tooltip (it looks for text-overflow: ellipsis on the hit element) never fires. */
 .sidebar__label {
   flex: 1 1 auto;
   min-width: 0;
+  pointer-events: none;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -1861,17 +1880,31 @@ html.has-app-height .shell--mobile {
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+  /* #537: the scroller spans the whole sidebar so its scrollbar hugs the
+     right edge; the 8px inset lives on the content inside it. */
+  padding: 0 var(--space-8);
 }
 
 .sidebar .account-menu {
   flex: 0 0 auto;
   margin-top: 0;
-  padding-top: var(--space-4);
+  padding: var(--space-4) var(--space-8) 0;
   border-top: 1px solid transparent;
+}
+
+/* Keep the menu popover on the same inset as before the footer got its own padding. */
+.sidebar .account-menu__popover {
+  right: var(--space-8);
 }
 
 .sidebar--footer-sep .account-menu {
   border-top-color: var(--color-hairline);
+}
+
+/* #559: the sidebar's bottom padding is space-12, so the footer's top padding
+   matches it and the pill sits centred. The narrow overlay is left as it was. */
+.shell--desktop:not(.shell--sidebar-narrow) .sidebar .account-menu {
+  padding-top: var(--space-12);
 }
 
 .shell--desktop .shell__main {
@@ -3252,10 +3285,25 @@ html.has-app-height .shell--mobile {
   justify-content: center;
 }
 
+/* The playing Live Photo lies over the still, which stays mounted so the
+   touch that started the hold keeps reaching the stage. Touches pass through
+   the video to the still underneath. */
+.mobile-viewer__live-video {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  pointer-events: none;
+}
+
 .mobile-viewer__live-badge {
   position: absolute;
   top: 10px;
   left: 10px;
+  z-index: 3;
   color: var(--color-white);
 }
 
@@ -4785,7 +4833,7 @@ html.has-app-height .shell--mobile {
   z-index: 20;
   flex: none;
   width: var(--sidebar-width, 220px);
-  padding: 44px var(--space-8) var(--space-12);
+  padding: 44px 0 var(--space-12);
   opacity: 1;
   border-right-width: 1px;
   transform: translateX(-100%);
@@ -4816,8 +4864,6 @@ html.has-app-height .shell--mobile {
 .shell--sidebar-collapsed .sidebar {
   flex-basis: 0;
   width: 0;
-  padding-left: 0;
-  padding-right: 0;
   opacity: 0;
   border-right-width: 0;
 }
@@ -5160,7 +5206,8 @@ html.has-app-height .shell--mobile {
   justify-content: center;
   gap: var(--space-8);
   min-height: 100%;
-  padding: var(--space-24);
+  box-sizing: border-box;
+  padding: calc(var(--safe-top) + var(--space-24)) var(--space-24) var(--space-24);
   text-align: center;
 }
 
@@ -5475,6 +5522,22 @@ html.has-app-height .shell--mobile {
   font-size: var(--font-size-subhead);
 }
 
+/* #549: on the phone this is an iOS 27 sheet: it rises from the bottom, keeps
+   its top edge below the notch, and uses the same 28pt top corners as the
+   other sheets. */
+@media (max-width: 700px) {
+  .avatar-picker {
+    align-items: flex-end;
+  }
+
+  .avatar-picker__card {
+    width: 100%;
+    max-height: calc(100dvh - var(--safe-top) - var(--space-16));
+    padding-bottom: calc(var(--space-20) + var(--safe-bottom));
+    border-radius: var(--radius-28) var(--radius-28) 0 0;
+  }
+}
+
 .avatar-picker h2 {
   margin: 0;
   font-size: var(--font-size-headline-sm);
@@ -5514,6 +5577,11 @@ html.has-app-height .shell--mobile {
   flex: 1 1 auto;
   min-height: 120px;
   overflow-y: auto;
+}
+
+.avatar-picker__sentinel {
+  grid-column: 1 / -1;
+  height: 1px;
 }
 
 .avatar-picker__thumb {
@@ -6341,7 +6409,7 @@ textarea,
 /* #519 Family login: "Who's watching?" profile screen and password step.  */
 /* ---------------------------------------------------------------------- */
 .profiles-screen {
-  padding: var(--space-24) var(--space-16);
+  padding: calc(var(--safe-top) + var(--space-24)) var(--space-16) var(--space-24);
 }
 
 .profiles {
