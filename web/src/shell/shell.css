@@ -3409,8 +3409,17 @@ html.has-app-height .shell--mobile {
   inset: 0;
   z-index: 10;
   display: flex;
+  flex-direction: column;
   background: var(--color-viewer-bg);
   color: var(--color-label);
+}
+
+/* #548c: the top bar spans the window; the photo and the Info pane share the
+   row under it, so the pane never runs up beside the bar. */
+.desktop-viewer__content {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
 }
 
 .desktop-viewer__main {
@@ -6769,4 +6778,26 @@ textarea,
 
 .desktop-viewer__info-panel .viewer-info-note {
   color: var(--color-on-dark-secondary);
+}
+
+/* #548c: the grid's Info pane is the same dark cards as the photo view's,
+   in the body row under the toolbar (never full window height). */
+.desktop-library__info-panel {
+  flex: 0 0 340px;
+  width: 340px;
+  box-sizing: border-box;
+  background: var(--surface-black);
+  color: var(--color-white);
+  border-left: 0;
+  padding: var(--space-12);
+}
+
+.desktop-library__info-panel .viewer-info-note,
+.desktop-library__info-panel .desktop-library__info-empty,
+.desktop-library__info-panel .desktop-library__info-rows__row dt {
+  color: var(--color-on-dark-secondary);
+}
+
+.desktop-library__info-panel .desktop-library__info-rows__row {
+  border-bottom-color: var(--color-on-dark-line);
 }

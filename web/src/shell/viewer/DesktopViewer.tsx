@@ -23,7 +23,7 @@ import { listenTrackpadPinch, PINCH_SMOOTH_MS } from "../trackpadPinch";
 import { formatShortPlaceName } from "./viewerInfo";
 import { type ViewerTitle, formatDesktopTitle } from "./viewerTitle";
 import { useChromeVisibility } from "./useChromeVisibility";
-import { viewerKeyAction } from "./viewerKeys";
+import { escapeStep, viewerKeyAction } from "./viewerKeys";
 import { isControlTarget, isTypingTarget, shortcutAction } from "../shortcuts";
 
 export interface ViewerProps {
@@ -139,7 +139,8 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
       const action = viewerKeyAction(event, document.fullscreenElement);
       if (pageTimer.current !== null) return;
       if (action === "close") {
-        onClose();
+        if (escapeStep({ infoOpen, viewerOpen: true, hasSelection: false }) === "close-info") setInfoOpen(false);
+        else onClose();
       } else if (action === "prev" && index > 0) {
         onIndexChange(index - 1);
       } else if (action === "next" && index < items.length - 1) {
@@ -148,7 +149,7 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
     }
     window.addEventListener("keydown", onWindowKeyDown);
     return () => window.removeEventListener("keydown", onWindowKeyDown);
-  }, [index, items.length, onClose, onIndexChange]);
+  }, [index, items.length, onClose, onIndexChange, infoOpen]);
 
   // #217: Space, Cmd Up and Cmd [ close; Cmd I toggles Info. Capture phase +
   // preventDefault, so the grid and the shell don't also act on the key.
@@ -359,71 +360,72 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
       tabIndex={-1}
       onMouseMove={chrome.reveal}
     >
-      <div className="desktop-viewer__main">
-        <div className={`desktop-viewer__topbar${chrome.hidden ? " is-chrome-hidden" : ""}`}>
-          <div className="desktop-viewer__topbar-left">
-            <button type="button" className="toolbar-button desktop-viewer__back" onClick={onClose} aria-label="Back">
-              <Icon name="chevron" size={16} className="icon-flip" />
-            </button>
-            <ZoomSlider
-              min={g.ZOOM_MIN}
-              max={g.ZOOM_MAX}
-              step={0.01}
-              value={scale}
-              onChange={setZoom}
-              onStep={(direction) => setZoom(scale + direction * ZOOM_STEP)}
-              testId="viewer-zoom-slider"
-            />
-          </div>
-          <div className="desktop-viewer__title" data-testid="viewer-title">
-            <span className="desktop-viewer__title-primary">{title.primary}</span>
-            {title.secondary && <span className="desktop-viewer__title-secondary">{title.secondary}</span>}
-          </div>
-          <div className="desktop-viewer__topbar-right">
-            <button type="button" className="toolbar-button" onClick={handleCopyLink} aria-label="Copy Link">
-              <Icon name="link" size={16} />
-            </button>
-            {transfer.caps.share && (
-              <button
-                type="button"
-                className="toolbar-button"
-                onClick={() => void transfer.share([item])}
-                disabled={!!outside || transfer.flow.state.phase !== "idle"}
-                aria-label="Share"
-              >
-                {transfer.shareBusy ? <ProgressRing fraction={null} className="zip-ring" label="Share progress" /> : <Icon name="share" size={16} />}
-              </button>
-            )}
-            <DownloadMenu
-              disabled={!!outside || transfer.flow.state.phase !== "idle"}
-              hasEdited={!!detail?.has_edited}
-              ring={transfer.downloadBusy ? <ProgressRing fraction={transfer.flowFraction} className="zip-ring" label="Download progress" /> : undefined}
-              onDownload={() => handleDownload()}
-              onDownloadUnmodified={() => handleDownload(true)}
-              onExportToFolder={transfer.caps.folder ? () => void transfer.exportToFolder([item]) : undefined}
-            />
-            {detail?.has_edited && (
-              <button
-                type="button"
-                className="toolbar-button"
-                aria-pressed={media.showingOriginal}
-                onClick={() => media.toggleShowOriginal()}
-                aria-label="Show Original"
-              >
-                <Icon name="original" size={16} filled={media.showingOriginal} />
-              </button>
-            )}
+      <div className={`desktop-viewer__topbar${chrome.hidden ? " is-chrome-hidden" : ""}`}>
+        <div className="desktop-viewer__topbar-left">
+          <button type="button" className="toolbar-button desktop-viewer__back" onClick={onClose} aria-label="Back">
+            <Icon name="chevron" size={16} className="icon-flip" />
+          </button>
+          <ZoomSlider
+            min={g.ZOOM_MIN}
+            max={g.ZOOM_MAX}
+            step={0.01}
+            value={scale}
+            onChange={setZoom}
+            onStep={(direction) => setZoom(scale + direction * ZOOM_STEP)}
+            testId="viewer-zoom-slider"
+          />
+        </div>
+        <div className="desktop-viewer__title" data-testid="viewer-title">
+          <span className="desktop-viewer__title-primary">{title.primary}</span>
+          {title.secondary && <span className="desktop-viewer__title-secondary">{title.secondary}</span>}
+        </div>
+        <div className="desktop-viewer__topbar-right">
+          <button type="button" className="toolbar-button" onClick={handleCopyLink} aria-label="Copy Link">
+            <Icon name="link" size={16} />
+          </button>
+          {transfer.caps.share && (
             <button
               type="button"
               className="toolbar-button"
-              aria-pressed={infoOpen}
-              onClick={() => setInfoOpen((value) => !value)}
-              aria-label="Info"
+              onClick={() => void transfer.share([item])}
+              disabled={!!outside || transfer.flow.state.phase !== "idle"}
+              aria-label="Share"
             >
-              <Icon name="info" size={16} filled={infoOpen} />
+              {transfer.shareBusy ? <ProgressRing fraction={null} className="zip-ring" label="Share progress" /> : <Icon name="share" size={16} />}
             </button>
-          </div>
+          )}
+          <DownloadMenu
+            disabled={!!outside || transfer.flow.state.phase !== "idle"}
+            hasEdited={!!detail?.has_edited}
+            ring={transfer.downloadBusy ? <ProgressRing fraction={transfer.flowFraction} className="zip-ring" label="Download progress" /> : undefined}
+            onDownload={() => handleDownload()}
+            onDownloadUnmodified={() => handleDownload(true)}
+            onExportToFolder={transfer.caps.folder ? () => void transfer.exportToFolder([item]) : undefined}
+          />
+          {detail?.has_edited && (
+            <button
+              type="button"
+              className="toolbar-button"
+              aria-pressed={media.showingOriginal}
+              onClick={() => media.toggleShowOriginal()}
+              aria-label="Show Original"
+            >
+              <Icon name="original" size={16} filled={media.showingOriginal} />
+            </button>
+          )}
+          <button
+            type="button"
+            className="toolbar-button"
+            aria-pressed={infoOpen}
+            onClick={() => setInfoOpen((value) => !value)}
+            aria-label="Info"
+          >
+            <Icon name="info" size={16} filled={infoOpen} />
+          </button>
         </div>
+      </div>
+      <div className="desktop-viewer__content">
+      <div className="desktop-viewer__main">
         <div
           className="desktop-viewer__stage"
           data-testid="desktop-viewer-stage"
@@ -512,6 +514,7 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
           <InfoCards detail={detail} />
         </div>
       )}
+      </div>
       <TransferHud flow={transfer.flow} layout="desktop" />
     </div>
   );

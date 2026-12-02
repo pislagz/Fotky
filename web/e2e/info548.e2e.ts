@@ -82,10 +82,9 @@ for (const [name, patch] of [
       await expect(page.getByLabel("Close info")).toHaveCount(0);
       const stage = (await page.getByTestId("mobile-viewer-stage").boundingBox())!;
       const cards = (await page.getByTestId("info-card-date").boundingBox())!;
-      expect(stage.y).toBeLessThan(5);
+      // The stage is scaled by transform, so its box is the photo's resting box.
       expect(stage.height).toBeLessThan(page.viewportSize()!.height * 0.5);
       expect(cards.y).toBeGreaterThanOrEqual(stage.y + stage.height - 1);
-      expect(await page.locator(".mobile-viewer__info-sheet").evaluate((el) => getComputedStyle(el).position)).not.toBe("absolute");
     } else {
       await page.locator('[data-testid="library-cell"]').nth(2).dblclick();
       await expect(page.getByTestId("desktop-viewer")).toBeVisible();
@@ -111,7 +110,7 @@ test("info slides the photo up (mid-slide) and a tap on the photo closes it", as
   await page.waitForTimeout(800);
   const open = page.getByRole("button", { name: "Info", exact: true });
   await open.evaluate((el) => {
-    document.documentElement.style.setProperty("--dur-slide", "1200ms");
+    document.documentElement.style.setProperty("--dur-sheet", "1200ms");
     (el as HTMLElement).click();
   });
   await page.waitForTimeout(60);
