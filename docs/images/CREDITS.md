@@ -43,3 +43,11 @@ in the public domain. The photos themselves are not stored in this repository:
 | 35 | [Blue fishing boat harbour Eretria Euboea Greece.jpg](https://commons.wikimedia.org/wiki/File:Blue_fishing_boat_harbour_Eretria_Euboea_Greece.jpg) | Jebulon | CC0 |
 | 36 | [Herzog-Friedrich-Straße in Innsbruck's Historic Old Town, Austria.jpg](https://commons.wikimedia.org/wiki/File:Herzog-Friedrich-Stra%C3%9Fe_in_Innsbruck%27s_Historic_Old_Town,_Austria.jpg) | Wilfredor | CC0 |
 | 37 | [Landmannalaugar desert road.jpg](https://commons.wikimedia.org/wiki/File:Landmannalaugar_desert_road.jpg) | Syony | CC0 |
+
+## Regenerating hero.png and how-it-works.png
+
+Both are drawn in HTML/CSS/SVG and rendered with Playwright (transparent background). Device frames:
+[devices.css](https://github.com/picturepan2/devices.css) (MIT). The Docker whale is a simple original drawing, not the
+Docker logo. Steps: start the demo (`scripts/dev_demo.py`), run `scripts/hero_shots.mjs` (screenshots, iPhone with a
+59px safe-area inset), then `scripts/make_readme_art.mjs`, then quantise with
+`convert x.raw.png +dither -colors 256 PNG8:x.png`.
