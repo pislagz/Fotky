@@ -126,6 +126,59 @@ export function RemovePasswordSheet({
   );
 }
 
+export function DisplayNameSheet({
+  user,
+  onClose,
+  onDone,
+}: {
+  user: UserResponse;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const [name, setName] = useState(user.display_name ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      await updateUser(user.username, { display_name: name.trim() });
+      onDone();
+    } catch (err) {
+      setError(describeError(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet
+      title={`Display name for ${user.username}`}
+      onClose={onClose}
+      actions={[{ label: "Save", onClick: save, disabled: busy || name.trim() === (user.display_name ?? "") }]}
+    >
+      <div className="admin-form">
+        <label className="admin-field">
+          <span>Display name</span>
+          <input
+            {...NO_AUTOFILL}
+            className="admin-input"
+            aria-label="Display name"
+            value={name}
+            maxLength={64}
+            placeholder={user.username}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </label>
+        <p className="admin-row__detail">
+          Shown instead of the username, for example on Who’s watching. Leave it empty to use the username. {user.username} still signs in with their username.
+        </p>
+        <SheetError message={error} />
+      </div>
+    </Sheet>
+  );
+}
+
 export function RoleSheet({
   user,
   isSelf,

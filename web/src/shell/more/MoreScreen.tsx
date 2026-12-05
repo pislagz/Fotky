@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { type LibrarySummary, type MeResponse, removeAvatar } from "../../api";
+import { type LibrarySummary, type MeResponse, removeAvatar, shownName } from "../../api";
 import AppIconDialog from "../AppIconDialog";
 import AvatarPicker from "../AvatarPicker";
 import ChangePasswordDialog from "../ChangePasswordDialog";
+import DisplayNameDialog from "../DisplayNameDialog";
 import PasskeysDialog from "../PasskeysDialog";
 import { Icon } from "../icons";
 import LargeTitleScreen from "../LargeTitleScreen";
@@ -34,6 +35,7 @@ export default function MoreScreen({
 }) {
   const utilities = libraries.find((l) => l.id === activeLibraryId)?.utilities ?? { enabled: false, imports: false, hidden: false };
   const [changingPassword, setChangingPassword] = useState(false);
+  const [editingName, setEditingName] = useState(false);
   const [managingPasskeys, setManagingPasskeys] = useState(false);
   const [choosingIcon, setChoosingIcon] = useState(false);
   const [choosingAvatar, setChoosingAvatar] = useState(false);
@@ -51,6 +53,14 @@ export default function MoreScreen({
             <AvatarPicker
               libraries={me.libraries}
               onClose={() => setChoosingAvatar(false)}
+              onSaved={() => onAvatarChanged?.()}
+            />
+          )}
+          {editingName && (
+            <DisplayNameDialog
+              current={me.display_name}
+              username={me.username}
+              onClose={() => setEditingName(false)}
               onSaved={() => onAvatarChanged?.()}
             />
           )}
@@ -140,7 +150,12 @@ export default function MoreScreen({
         <ul className="more-screen__group">
           <li className="more-screen__group-label">Account</li>
           <li>
-            <p className="more-screen__item more-screen__item--static">Signed in as {me.username}</p>
+            <p className="more-screen__item more-screen__item--static">Signed in as {shownName(me)}</p>
+          </li>
+          <li>
+            <button type="button" className="more-screen__item" onClick={() => setEditingName(true)}>
+              Display name…
+            </button>
           </li>
           {me.libraries.length > 0 && (
             <li>

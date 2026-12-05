@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { type LibrarySummary, type MeResponse, removeAvatar } from "../api";
+import { type LibrarySummary, type MeResponse, removeAvatar, shownName } from "../api";
 import Avatar from "./Avatar";
 import AvatarPicker from "./AvatarPicker";
 import AppIconDialog from "./AppIconDialog";
 import ChangePasswordDialog from "./ChangePasswordDialog";
+import DisplayNameDialog from "./DisplayNameDialog";
 import { PHOTO_FORMAT_FOOTER_MAC, PHOTO_FORMAT_LABEL, TRANSFER_FORMAT_OPTIONS, useTransferFormat } from "./export/transferFormat";
 import PasskeysDialog from "./PasskeysDialog";
 
@@ -66,6 +67,7 @@ export default function MacAccountMenu({
   const [sub, setSub] = useState<SubmenuKey | null>(null);
   const [pos, setPos] = useState({ left: 0, bottom: 0 });
   const [changingPassword, setChangingPassword] = useState(false);
+  const [editingName, setEditingName] = useState(false);
   const [managingPasskeys, setManagingPasskeys] = useState(false);
   const [choosingIcon, setChoosingIcon] = useState(false);
   const [choosingAvatar, setChoosingAvatar] = useState(false);
@@ -332,7 +334,7 @@ export default function MacAccountMenu({
         }}
       >
         <Avatar username={me.username} version={me.avatar_version} />
-        <span className="account-menu__row-username">{me.username}</span>
+        <span className="account-menu__row-username">{shownName(me)}</span>
       </button>
       {open &&
         createPortal(
@@ -382,6 +384,7 @@ export default function MacAccountMenu({
                   removeAvatar().then(() => onAvatarChanged?.(), () => {});
                 }),
               )}
+            {item("Display Name…", act(() => setEditingName(true)))}
             {me.has_password !== false && item("Change Password…", act(() => setChangingPassword(true)))}
             {item("Passkeys…", act(() => setManagingPasskeys(true)))}
             {item("App Icon (This Device)…", act(() => setChoosingIcon(true)))}
@@ -395,6 +398,17 @@ export default function MacAccountMenu({
           libraries={me.libraries}
           initialLibraryId={activeLibraryId}
           onClose={() => setChoosingAvatar(false)}
+          onSaved={() => onAvatarChanged?.()}
+        />
+      )}
+      {editingName && (
+        <DisplayNameDialog
+          current={me.display_name}
+          username={me.username}
+          onClose={() => {
+            setEditingName(false);
+            triggerRef.current?.focus();
+          }}
           onSaved={() => onAvatarChanged?.()}
         />
       )}

@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { type MeResponse, removeAvatar } from "../api";
+import { type MeResponse, removeAvatar, shownName } from "../api";
 import Avatar from "./Avatar";
 import AvatarPicker from "./AvatarPicker";
 import AppIconDialog from "./AppIconDialog";
 import ChangePasswordDialog from "./ChangePasswordDialog";
+import DisplayNameDialog from "./DisplayNameDialog";
 import InfoButton from "../help/InfoButton";
 import { Icon } from "./icons";
 import PasskeysDialog from "./PasskeysDialog";
@@ -21,6 +22,7 @@ function AccountMenuItems({
 }) {
   const [choosingAvatar, setChoosingAvatar] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
+  const [editingName, setEditingName] = useState(false);
   const [managingPasskeys, setManagingPasskeys] = useState(false);
   const [choosingIcon, setChoosingIcon] = useState(false);
   return (
@@ -35,7 +37,7 @@ function AccountMenuItems({
         >
           <Avatar username={me.username} version={me.avatar_version} className="account-menu__avatar account-menu__avatar--large" />
         </button>
-        <p className="account-menu__username">{me.username}</p>
+        <p className="account-menu__username">{shownName(me)}</p>
       </div>
       {me.role === "admin" && <a href="/admin">Admin</a>}
       {me.libraries.length > 0 && (
@@ -48,6 +50,9 @@ function AccountMenuItems({
           Remove avatar
         </button>
       )}
+      <button type="button" onClick={() => setEditingName(true)}>
+        Display name…
+      </button>
       {me.has_password !== false && (
       <div className="account-menu__row">
         <button type="button" onClick={() => setChangingPassword(true)}>
@@ -84,6 +89,17 @@ function AccountMenuItems({
             setChangingPassword(false);
             onPasswordDialogClosed?.();
           }}
+        />
+      )}
+      {editingName && (
+        <DisplayNameDialog
+          current={me.display_name}
+          username={me.username}
+          onClose={() => {
+            setEditingName(false);
+            onPasswordDialogClosed?.();
+          }}
+          onSaved={() => onAvatarChanged?.()}
         />
       )}
       {managingPasskeys && <PasskeysDialog onClose={() => setManagingPasskeys(false)} />}
