@@ -58,3 +58,14 @@ web/e2e-shots-475/
 web/e2e-shots-483/
 web/e2e-shots-g490/
 web/e2e-shots-503/
+web/e2e-shots-558/
+
+# Local agent notes (private), not published
+CLAUDE.local.md
+docs/TASKS.md
+
+# Demo photos for the README shots (downloaded by scripts/demo_photos.py)
+demo-photos/
+
+# Personal UI reference screenshots (kept locally, not in git)
+docs/design-refs/

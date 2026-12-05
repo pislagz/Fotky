@@ -88,6 +88,7 @@
   --dur-select: 120ms; /* selection dim, check, ring */
   --ease-select: ease-out;
   --dur-slide: 250ms; /* segmented pill, sheet and panel slide */
+  --dur-sheet: 300ms; /* Info sheet release / close */
   --ease-slide: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-zoom: 280ms; /* grid zoom level, viewer zoom, sidebar */
   --ease-zoom: ease-out;
@@ -125,6 +126,7 @@
   --blur-bar: blur(20px);
   --blur-bar-vivid: blur(20px) saturate(1.8);
   --blur-thick: blur(24px);
+  --shadow-glass-bar: 0 1px 6px rgba(0, 0, 0, 0.06);
   --blur-hud: blur(40px) saturate(1.8); /* #507 iOS system HUD */
   --blur-glass: blur(30px) saturate(1.8);
 
@@ -200,6 +202,7 @@
   /* Surfaces that stay dark in both appearances (photo viewers and the info
      sheet over them), and the text and lines on them. */
   --surface-dark: #1c1c1e;
+  --surface-black: #000;
   --surface-dark-raised: #2c2c2e;
   --color-on-dark-secondary: rgba(255, 255, 255, 0.6);
   --color-on-dark-line: rgba(255, 255, 255, 0.15);
@@ -227,6 +230,7 @@
   --material-viewer-bar: rgba(236, 236, 236, 0.88);
   --color-viewer-bar-line: rgba(0, 0, 0, 0.12);
   --material-sidebar: rgba(246, 246, 246, 0.82);
+  --material-sidebar-glass: rgba(246, 246, 246, 0.55); /* #560 */
   /* #370: the Mac unified toolbar is a solid colour, not a material. */
   --material-toolbar: #f6f5f5;
   --color-toolbar-separator: rgba(0, 0, 0, 0.16);
@@ -379,6 +383,7 @@
     --material-bar: rgba(22, 22, 24, 0.86);
     --material-bar-strong: rgba(22, 22, 24, 0.92);
     --material-sidebar: rgba(30, 30, 30, 0.82);
+    --material-sidebar-glass: rgba(30, 30, 30, 0.55);
     --material-toolbar: #3e3b3c;
     --color-toolbar-separator: #000;
     --material-popover: rgba(44, 44, 46, 0.95);
@@ -429,6 +434,7 @@
     --dur-chrome: 0.01ms;
     --dur-select: 0.01ms;
     --dur-slide: 0.01ms;
+    --dur-sheet: 0.01ms;
     --dur-zoom: 0.01ms;
     --dur-fade-open: 0.01ms;
     --dur-menu: 0.01ms;

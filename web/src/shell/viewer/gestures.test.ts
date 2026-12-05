@@ -154,3 +154,12 @@ describe("constants from #214", () => {
     expect(g.ORIGINAL_FADE_MS).toBe(200);
   });
 });
+
+describe("infoSettles (#548a)", () => {
+  it("a flick decides, otherwise the nearer detent wins", () => {
+    expect(g.infoSettles(0.1, 0.8)).toBe(true);
+    expect(g.infoSettles(0.9, -0.8)).toBe(false);
+    expect(g.infoSettles(0.3, 0)).toBe(false);
+    expect(g.infoSettles(0.6, 0.1)).toBe(true);
+  });
+});

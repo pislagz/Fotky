@@ -25,7 +25,7 @@ describe("icon set", () => {
     expect(svg?.getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("draws download as a stroked cloud with a down arrow (#350)", () => {
+  it("draws download as an open tray with a down arrow (#547)", () => {
     const { container } = render(<Icon name="download" size={16} />);
     const paths = [...container.querySelectorAll("path")];
     expect(paths.length).toBe(2);
@@ -33,11 +33,19 @@ describe("icon set", () => {
       expect(path.getAttribute("stroke")).toBe("currentColor");
       expect(path.getAttribute("fill")).toBe("none");
     }
-    const d = paths[0].getAttribute("d") ?? "";
-    expect(d).toMatch(/A4\.9 4\.9/); // large middle bump
-    expect(d).not.toMatch(/Z/i); // open outline: no base closing the gap
-    // The arrow tip sits below the cloud base (y 12.7), passing through the gap.
-    expect(paths[1].getAttribute("d")).toMatch(/V17\.3/);
+    const tray = paths[0].getAttribute("d") ?? "";
+    expect(tray).not.toMatch(/Z/i); // open at the top: no edge closes the gap
+    expect(tray).toMatch(/a2\.5 2\.5/); // rounded corners
+    expect(tray).not.toMatch(/A[\d.]+ [\d.]+ 0 1 1/); // no cloud bumps
+    // The arrow head ends inside the tray, above its base (y 17.5).
+    expect(paths[1].getAttribute("d")).toMatch(/v9\.4/);
+  });
+
+  it("draws copy as two documents with folded corners (#547)", () => {
+    const { container } = render(<Icon name="copy" size={16} />);
+    const paths = [...container.querySelectorAll("path")];
+    expect(paths.length).toBe(4);
+    for (const path of paths) expect(path.getAttribute("stroke")).toBe("currentColor");
   });
 
   it("is the only drawing of the download icon: every download button uses it (#363)", () => {

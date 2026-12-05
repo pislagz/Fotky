@@ -64,7 +64,7 @@ Admin and share links:
 - GraphQL `me`, list, create, update, and delete live in `src/db/mod.rs`. Mutations check `admin` and return 401 otherwise.
 - `src/db/albums.rs` `base_select` adds `ZUUID IN (…)` when the caller has an allow-list. Every album read goes through that filter. That is the idea to keep: an allow-list checked on every read. Ours is users × libraries, stored in `app.db`, checked before any asset, thumb, original, or zip is touched.
 - Login is `GET /auth?<secret>` (`src/auth/mod.rs`), which stores the secret in the cookie session. `/share.html` is on the unauthenticated path list. The admin UI is `frontend/src/routes/AccessTokens.svelte`. Public share links are out of scope for this app. One-time invite links in the spec create accounts. They do not publish photos.
-- Their filenames use a substring this repo's runner will not read. Describe the pattern here. Do not recreate those filenames. See `CLAUDE.md`.
+- Their filenames use a substring this repo's runner will not read. Describe the pattern here. Do not recreate those filenames.
 
 File serving:
 

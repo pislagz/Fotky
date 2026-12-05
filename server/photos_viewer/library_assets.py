@@ -3,7 +3,7 @@
 Every route here reads only `app.db` (the P1.6 index) -- never a
 `.photoslibrary` path at request time -- and depends on
 `session_auth.require_library_assignment`, so a foreign `library_id` and a
-foreign asset id both 404 the same way `docs/CLAUDE.md` requires. File
+foreign asset id both 404 the same way docs/SPEC.md requires. File
 routes (`thumb`, `original`, `livephoto`) only ever serve a path already
 recorded in `assets` for that library, and that path is checked against the
 library's own registered root before it is opened, so a corrupted index row
@@ -726,6 +726,13 @@ class AssetDetailResponse(BaseModel):
     place_offline: str | None = None
     camera_make: str | None
     camera_model: str | None
+    lens_model: str | None = None
+    focal_length: float | None = None
+    aperture: float | None = None
+    # Exposure time in seconds.
+    shutter_speed: float | None = None
+    iso: int | None = None
+    exposure_bias: float | None = None
     has_edited: bool
     # False on an Optimize Mac Storage copy: only a smaller derivative is on
     # disk, so a download is not the original (set at index time).
@@ -838,6 +845,12 @@ def asset_detail(
         place_offline=asset["place_offline"],
         camera_make=asset["camera_make"],
         camera_model=asset["camera_model"],
+        lens_model=asset["lens_model"],
+        focal_length=asset["focal_length"],
+        aperture=asset["aperture"],
+        shutter_speed=asset["shutter_speed"],
+        iso=asset["iso"],
+        exposure_bias=asset["exposure_bias"],
         has_edited=asset["path_edited"] is not None,
         original_available=not asset["original_missing"],
         original_outside_library=_original_not_available(
@@ -1010,7 +1023,7 @@ def render_thumb(
         raise HTTPException(status_code=404, detail="not found")
     # Apple Photos always shows the edited render when one exists (P1.17b);
     # a derivative substitutes for a missing original/edit (e.g. an iCloud
-    # asset with "Optimize Mac Storage" -- out of scope per CLAUDE.md, but
+    # asset with "Optimize Mac Storage" -- out of scope per docs/SPEC.md, but
     # this mirrors media.py's own fallback instead of fighting it); only
     # list it as a *derivative* candidate when it isn't already the source.
     main_path = edited or original or derivative

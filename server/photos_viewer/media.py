@@ -40,7 +40,7 @@ from PIL import Image, ImageOps
 
 pillow_heif.register_heif_opener()
 
-# grid ~300, grid2x ~600, preview ~1600 (docs/SPEC.md, docs/TASKS.md P1.7).
+# grid ~300, grid2x ~600, preview ~1600 (docs/SPEC.md).
 # These are only the defaults -- `library_assets.py` passes the admin's
 # configured `size_px`/`quality` (P1.12A) and falls back to these when no
 # setting has been saved yet.

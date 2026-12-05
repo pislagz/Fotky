@@ -83,6 +83,37 @@ def _cocoa(moment: dt.datetime) -> float:
     return (moment - COCOA_EPOCH).total_seconds()
 
 
+def _render_photo(
+    path: pathlib.Path, size: tuple[int, int], index: int, fmt: str
+) -> bytes:
+    """A real photo, cropped to `size` (cover fit); the crop slides with `index`
+    so reusing a photo does not give an identical tile."""
+    import io
+
+    from PIL import Image, ImageOps
+
+    with Image.open(path) as src:
+        image = ImageOps.exif_transpose(src).convert("RGB")
+    width, height = size
+    scale = max(width / image.width, height / image.height)
+    image = image.resize(
+        (
+            max(width, round(image.width * scale)),
+            max(height, round(image.height * scale)),
+        )
+    )
+    slide = (index * 37 % 100) / 100
+    left = round((image.width - width) * slide)
+    top = round((image.height - height) * slide)
+    image = image.crop((left, top, left + width, top + height))
+    buffer = io.BytesIO()
+    if fmt == "HEIC":
+        image.save(buffer, format="HEIF", quality=70)
+    else:
+        image.save(buffer, format="JPEG", quality=85)
+    return buffer.getvalue()
+
+
 def _render(index: int, size: tuple[int, int], rng: random.Random, fmt: str) -> bytes:
     """A hue gradient with a big number, so a screenshot shows which asset is which."""
     import io
@@ -205,14 +236,20 @@ def _labels_for(index: int) -> tuple[str, ...]:
     return tuple(label for label, step in _DEMO_LABELS if index % step == 0)
 
 
-def build_demo_library(dest: pathlib.Path) -> pathlib.Path:
+def build_demo_library(
+    dest: pathlib.Path, photos_dir: pathlib.Path | None = None
+) -> pathlib.Path:
+    photos = sorted(photos_dir.glob("*.jpg")) if photos_dir else []
+    if photos_dir and not photos:
+        raise SystemExit(f"no .jpg photos in {photos_dir} (see scripts/demo_photos.py)")
     fixtures = _load_fixtures()
     rng = random.Random(SEED)
     assets = []
     for index, moment in enumerate(_moments(rng), start=1):
         latitude, longitude = _place_for(index)
         uuid = f"{index:08X}-DEAD-4BEE-8000-{index:012X}"
-        is_video = index % 53 == 0
+        # Generated clips are flat colour, so a photo demo has none.
+        is_video = index % 53 == 0 and not photos
         data = _make_video(index, rng) if is_video else None
         if data is not None:
             size, name, uti, kind = (
@@ -224,7 +261,12 @@ def build_demo_library(dest: pathlib.Path) -> pathlib.Path:
         else:
             size = SHAPES[rng.choice((0, 0, 0, 1, 2, 3))]
             fmt = "HEIC" if index % 3 else "JPEG"
+            # The rng is drawn either way, so the library layout stays the same.
             data = _render(index, size, rng, fmt)
+            if photos:
+                data = _render_photo(
+                    photos[(index - 1) % len(photos)], size, index, fmt
+                )
             name, uti, kind = (
                 f"IMG_{index:04d}.{fmt}",
                 "public.heic" if fmt == "HEIC" else "public.jpeg",
@@ -257,18 +299,16 @@ def build_demo_library(dest: pathlib.Path) -> pathlib.Path:
         ),
         fixtures.FixtureFolder("E0000000-DEAD-4BEE-8000-000000000003", "Family"),
         # #470: long nested names, to check that sidebar rows truncate.
-        fixtures.FixtureFolder(
-            "E0000000-DEAD-4BEE-8000-000000000004", "wideo-kasety-mp4"
-        ),
+        fixtures.FixtureFolder("E0000000-DEAD-4BEE-8000-000000000004", "Home Movies"),
         fixtures.FixtureFolder(
             "E0000000-DEAD-4BEE-8000-000000000005",
-            "Kasety VHS przegrane w 2004 roku od cioci Basi",
+            "Old Family Videos digitised in 2004 from the attic boxes",
             parent_uuid="E0000000-DEAD-4BEE-8000-000000000004",
         ),
         # #474: a second folder holding an album with the same long name.
         fixtures.FixtureFolder(
             "E0000000-DEAD-4BEE-8000-000000000006",
-            "Kasety VHS przegrane w 2005 roku od cioci Basi",
+            "Old Family Videos digitised in 2005 from the attic boxes",
             parent_uuid="E0000000-DEAD-4BEE-8000-000000000004",
         ),
     ]
@@ -298,19 +338,19 @@ def build_demo_library(dest: pathlib.Path) -> pathlib.Path:
         ),
         fixtures.FixtureAlbum(
             "B0000000-DEAD-4BEE-8000-000000000005",
-            "2 - Mała Tusia ok. 3 latka i Docia II kl",
+            "2 - Little Explorers on the Spring Hiking Trail",
             list(range(4, count, 31)),
             parent_uuid="E0000000-DEAD-4BEE-8000-000000000004",
         ),
         fixtures.FixtureAlbum(
             "B0000000-DEAD-4BEE-8000-000000000006",
-            "3 - 06.08.1999r. Mazury, rejs po jeziorach z rodziną",
+            "3 - 06.08.1999 Lake District, boat trip across the lakes with family",
             list(range(6, count, 37)),
             parent_uuid="E0000000-DEAD-4BEE-8000-000000000005",
         ),
         fixtures.FixtureAlbum(
             "B0000000-DEAD-4BEE-8000-000000000007",
-            "3 - 06.08.1999r. Mazury, rejs po jeziorach z rodziną",
+            "3 - 06.08.1999 Lake District, boat trip across the lakes with family",
             list(range(8, count, 41)),
             parent_uuid="E0000000-DEAD-4BEE-8000-000000000006",
         ),
@@ -328,7 +368,7 @@ def build_demo_library(dest: pathlib.Path) -> pathlib.Path:
             "D0000000-DEAD-4BEE-8000-000000000002",
             list(range(2, count, 13)),
         ),
-        # Unnamed face cluster: People lists it after the named people (docs/TASKS.md P2.2).
+        # Unnamed face cluster: People lists it after the named people.
         fixtures.FixturePerson(
             "C0000000-DEAD-4BEE-8000-000000000003",
             "Unnamed",
@@ -509,6 +549,12 @@ def main() -> int:
         "--reset", action="store_true", help="wipe demo-data/ and rebuild it"
     )
     parser.add_argument(
+        "--photos-dir",
+        type=pathlib.Path,
+        help="use the .jpg photos in this folder instead of generated gradients "
+        "(see scripts/demo_photos.py)",
+    )
+    parser.add_argument(
         "--build", action="store_true", help="rebuild web/dist even if it exists"
     )
     args = parser.parse_args()
@@ -520,7 +566,7 @@ def main() -> int:
 
     if not LIBRARY_DIR.exists():
         print("generating the demo library...", flush=True)
-        build_demo_library(LIBRARY_DIR)
+        build_demo_library(LIBRARY_DIR, args.photos_dir)
     _write_demo_gazetteer()
     _build_web(args.build)
 
