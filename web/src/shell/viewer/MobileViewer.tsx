@@ -758,6 +758,19 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
           )}
         </div>
       </div>
+      {infoMounted && (
+        // #595: with Info open the photo is scaled into the top of the screen, so a
+        // swipe that starts beside or above it lands on the bare viewer. This layer
+        // sits under the stage and sheet and runs the same gesture, so a swipe down
+        // anywhere outside the cards closes Info, and a tap there puts the photo back.
+        <div
+          className="mobile-viewer__info-catcher"
+          data-testid="viewer-info-catcher"
+          onTouchStart={onTouchStart}
+          onTouchMove={onTouchMove}
+          onTouchEnd={onTouchEnd}
+        />
+      )}
       <div
         className="mobile-viewer__stage"
         data-testid="mobile-viewer-stage"

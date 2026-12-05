@@ -966,6 +966,57 @@ describe("MobileViewer Info layout (#548b)", () => {
   });
 });
 
+describe("MobileViewer Info swipe down (#595)", () => {
+  async function openInfo() {
+    mockDetail({ a1: makeDetail("a1") });
+    render(<MobileViewer libraryId={1} items={[makeItem("a1")]} index={0} onIndexChange={() => {}} onClose={() => {}} />);
+    fireEvent.click(screen.getByLabelText("Info"));
+    await screen.findByTestId("viewer-info-sheet");
+    return screen.getByTestId("mobile-viewer");
+  }
+
+  it("a swipe down on the photo follows the finger, and a short slow pull springs back open", async () => {
+    const root = await openInfo();
+    const stage = screen.getByTestId("mobile-viewer-stage");
+    const now = vi.spyOn(Date, "now").mockImplementation(() => 1_000_000);
+    fireEvent.touchStart(stage, { touches: [{ clientX: 200, clientY: 100 }] });
+    fireEvent.touchMove(stage, { touches: [{ clientX: 200, clientY: 160 }] });
+    const p = Number(root.style.getPropertyValue("--info-p"));
+    expect(p).toBeLessThan(1);
+    expect(p).toBeGreaterThan(0.5);
+    now.mockImplementation(() => 1_001_000);
+    fireEvent.touchEnd(stage, { touches: [], changedTouches: [{ clientX: 200, clientY: 160 }] });
+    now.mockRestore();
+    expect(screen.getByTestId("viewer-info-sheet")).toBeInTheDocument();
+    expect(root).toHaveClass("is-info-open");
+  });
+
+  it("a swipe down that starts beside or above the shrunken photo closes Info too", async () => {
+    const root = await openInfo();
+    drag(screen.getByTestId("viewer-info-catcher"), [200, 20], [200, 400], 500);
+    expect(screen.queryByTestId("viewer-info-sheet")).toBeNull();
+    expect(screen.queryByTestId("viewer-info-catcher")).toBeNull();
+    expect(root).not.toHaveClass("is-info-open");
+    expect(screen.getByTestId("mobile-viewer")).toBeInTheDocument();
+  });
+
+  it("a tap on that area puts the photo back, and a swipe up there does not close anything", async () => {
+    await openInfo();
+    drag(screen.getByTestId("viewer-info-catcher"), [200, 300], [200, 100], 500);
+    expect(screen.getByTestId("viewer-info-sheet")).toBeInTheDocument();
+    const catcher = screen.getByTestId("viewer-info-catcher");
+    fireEvent.touchStart(catcher, { touches: [{ clientX: 200, clientY: 20 }] });
+    fireEvent.touchEnd(catcher, { touches: [], changedTouches: [{ clientX: 200, clientY: 20 }] });
+    expect(screen.queryByTestId("viewer-info-sheet")).toBeNull();
+  });
+
+  it("the catcher exists only while Info is mounted, so closed-Info swipes still dismiss the viewer", () => {
+    mockDetail({ a1: makeDetail("a1") });
+    render(<MobileViewer libraryId={1} items={[makeItem("a1")]} index={0} onIndexChange={() => {}} onClose={() => {}} />);
+    expect(screen.queryByTestId("viewer-info-catcher")).toBeNull();
+  });
+});
+
 describe("MobileViewer chrome (#211, #111, #131)", () => {
   const noop = () => {};
   const tapAt = (stage: HTMLElement, x = 200, y = 300, target: HTMLElement = stage) => {
