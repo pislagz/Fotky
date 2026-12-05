@@ -499,3 +499,23 @@ export interface MapConfig {
 export function getMapConfig(): Promise<MapConfig> {
   return request<MapConfig>("/api/map/config");
 }
+
+// -- This user's signed-in devices (#551) -----------------------------------
+
+export interface MyDevice {
+  id: string;
+  device: string | null;
+  device_name: string | null;
+  created_at: string;
+  last_seen_at: string;
+  is_current: boolean;
+}
+
+export function listMyDevices(): Promise<MyDevice[]> {
+  return request<MyDevice[]>("/api/me/devices");
+}
+
+/** An empty name clears the custom one. */
+export function renameMyDevice(id: string, name: string): Promise<MyDevice> {
+  return mutate<MyDevice>("PUT", `/api/me/devices/${encodeURIComponent(id)}/name`, { name });
+}

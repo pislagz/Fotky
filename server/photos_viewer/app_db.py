@@ -593,6 +593,11 @@ _MIGRATIONS: list[list[str]] = [
         "ALTER TABLE assets ADD COLUMN exposure_bias REAL",
         "UPDATE libraries SET reindex_needed = 1 WHERE last_indexed_signature IS NOT NULL",
     ],
+    # 34 (#551): a name the user gave this device. It wins over the one
+    # detected from `sessions.device` (the browser's User-Agent).
+    [
+        "ALTER TABLE sessions ADD COLUMN device_name TEXT",
+    ],
 ]
 
 

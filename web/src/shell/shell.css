@@ -6703,6 +6703,41 @@ textarea,
   background: var(--color-card);
 }
 
+/* #551: Devices dialog. Rename is an accent text button, like iOS. */
+.passkeys__list .devices__rename,
+.passkeys__list .devices__save {
+  color: var(--accent);
+  min-height: 44px;
+  padding: 0 var(--space-6);
+}
+
+.devices__edit {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+}
+
+.devices__edit input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 0 var(--space-10);
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-10);
+  background: var(--color-fill, transparent);
+  color: var(--color-label);
+  font: inherit;
+  font-size: var(--font-size-body-lg);
+}
+
+/* Many signed-in devices: the list scrolls, Done stays on screen. */
+.passkeys__list.devices__list {
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
 /* #548/#554: Info cards, shared by the iPhone sheet and the desktop side
    panel. Always dark, like iOS Photos' info panel, in both colour schemes. */
 .info-cards {

@@ -88,7 +88,7 @@ export default function DevicesScreen() {
     body = groupByPerson(sessions).map((group) => (
       <GroupedList key={group.username} heading={group.username}>
         {group.sessions.map((session) => {
-          const name = deviceName(session.device);
+          const name = deviceName(session.device, session.device_name);
           const current = session.is_current === true;
           return (
             <Row
@@ -136,7 +136,7 @@ export default function DevicesScreen() {
       <Footer>{FOOTER}</Footer>
       {pending && (
         <Sheet
-          title={`Sign out ${deviceName(pending.device)} for ${pending.username}?`}
+          title={`Sign out ${deviceName(pending.device, pending.device_name)} for ${pending.username}?`}
           onClose={() => setPending(null)}
           actions={[{ label: "Sign Out", kind: "destructive", disabled: busy, onClick: () => void signOut(pending) }]}
         >

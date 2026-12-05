@@ -3,6 +3,7 @@ import { type LibrarySummary, type MeResponse, removeAvatar } from "../../api";
 import AppIconDialog from "../AppIconDialog";
 import AvatarPicker from "../AvatarPicker";
 import ChangePasswordDialog from "../ChangePasswordDialog";
+import DevicesDialog from "../DevicesDialog";
 import PasskeysDialog from "../PasskeysDialog";
 import { Icon } from "../icons";
 import LargeTitleScreen from "../LargeTitleScreen";
@@ -35,6 +36,7 @@ export default function MoreScreen({
   const utilities = libraries.find((l) => l.id === activeLibraryId)?.utilities ?? { enabled: false, imports: false, hidden: false };
   const [changingPassword, setChangingPassword] = useState(false);
   const [managingPasskeys, setManagingPasskeys] = useState(false);
+  const [managingDevices, setManagingDevices] = useState(false);
   const [choosingIcon, setChoosingIcon] = useState(false);
   const [choosingAvatar, setChoosingAvatar] = useState(false);
   const [transferFormat, setTransferFormat] = useTransferFormat();
@@ -56,6 +58,7 @@ export default function MoreScreen({
           )}
           {changingPassword && <ChangePasswordDialog onClose={() => setChangingPassword(false)} />}
           {managingPasskeys && <PasskeysDialog onClose={() => setManagingPasskeys(false)} />}
+          {managingDevices && <DevicesDialog onClose={() => setManagingDevices(false)} />}
           {choosingIcon && <AppIconDialog onClose={() => setChoosingIcon(false)} />}
         </>
       }
@@ -174,6 +177,11 @@ export default function MoreScreen({
           <li>
             <button type="button" className="more-screen__item" onClick={() => setManagingPasskeys(true)}>
               Passkeys
+            </button>
+          </li>
+          <li>
+            <button type="button" className="more-screen__item" onClick={() => setManagingDevices(true)}>
+              Devices
             </button>
           </li>
           <li>
