@@ -1,3 +1,4 @@
+import { flowBusy } from "../export/exportModel";
 import { TileOverlays } from "./TileOverlays";
 import ZipStatus, { ZipRing } from "./ZipStatus";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -992,7 +993,7 @@ export default function DesktopLibrary({
   // when nothing layered on top (Viewer, modal, menus) is open -- those own
   // the first Esc.
   const hasSelection = selected.size > 0;
-  const overlayOpen = viewerIndex !== null || contextMenu !== null || exportFlow.state.phase !== "idle";
+  const overlayOpen = viewerIndex !== null || contextMenu !== null || flowBusy(exportFlow.state);
   useEffect(() => {
     if ((!hasSelection && !infoOpen) || overlayOpen) return;
     function onKeyDown(event: KeyboardEvent) {
@@ -1092,14 +1093,14 @@ export default function DesktopLibrary({
             className="toolbar-button"
             aria-label="Share"
             onClick={handleShare}
-            disabled={selected.size === 0 || exportFlow.state.phase !== "idle"}
+            disabled={selected.size === 0 || flowBusy(exportFlow.state)}
             title="Share"
           >
             {transfer.shareBusy ? <ProgressRing fraction={transfer.flowFraction} className="zip-ring" label="Share progress" /> : <Icon name="share" size={16} />}
           </button>
         )}
         <DownloadMenu
-          disabled={selected.size === 0 || zip.busy || exportFlow.state.phase !== "idle"}
+          disabled={selected.size === 0 || zip.busy || flowBusy(exportFlow.state)}
           hasEdited={selectionHasEdited}
           ring={
             zip.state.phase === "downloading" ? (
