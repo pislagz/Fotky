@@ -3329,16 +3329,19 @@ html.has-app-height .shell--mobile {
 /* #548: Info is a sheet under the photo. Nothing here changes layout while a
    finger is down: `--info-p` (0 closed .. 1 open) is written by the gesture and
    only transforms and opacities read it, so the drag follows the finger 1:1 on
-   the compositor. `--info-photo-scale` and `--info-top` are measured once when
+   the compositor. `--info-photo-scale`, `--info-photo-ty` and `--info-top` are measured once when
    the sheet mounts. */
 .mobile-viewer.has-info {
   --info-p: 0;
-  background-color: color-mix(in srgb, var(--color-black) calc(var(--info-p) * 100%), var(--color-bg));
+  overflow: hidden; /* the enlarged photo must not spill past the screen */
 }
 
 .mobile-viewer.has-info .mobile-viewer__stage {
-  transform-origin: 50% 0;
-  transform: scale(calc(1 - var(--info-p) * (1 - var(--info-photo-scale, 0.42))));
+  /* #594: not shrunk onto a dark backdrop; moved up and zoomed in to cover the
+     area above the sheet. */
+  transform-origin: 50% 50%;
+  transform: translateY(calc(var(--info-p) * var(--info-photo-ty, 0px)))
+    scale(calc(1 + var(--info-p) * (var(--info-photo-scale, 1) - 1)));
   will-change: transform;
 }
 

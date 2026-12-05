@@ -934,7 +934,9 @@ describe("MobileViewer Info layout (#548b, #112, #586)", () => {
     expect(sheet).toMatch(/transform:\s*translateY\(calc\(\(1 - var\(--info-p/);
     expect(sheet).toMatch(/touch-action:\s*pan-y/);
     expect(sheet).toMatch(/overscroll-behavior:\s*contain/);
-    expect(css()).toMatch(/\.mobile-viewer\.has-info \.mobile-viewer__stage \{[^}]*transform: scale\(calc/);
+    expect(css()).toMatch(/\.mobile-viewer\.has-info \.mobile-viewer__stage \{[^}]*transform: translateY\(calc[^}]*scale\(calc/);
+    // #594: no dark backdrop while Info is open; the photo covers the area instead.
+    expect(css()).not.toMatch(/\.mobile-viewer\.has-info \{[^}]*background-color/);
     expect(css()).not.toMatch(/info-sheet-close/);
     expect(css()).not.toMatch(/@keyframes info-(photo|cards)-in/);
   });
