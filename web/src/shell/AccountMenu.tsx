@@ -2,6 +2,7 @@ import { useState } from "react";
 import { type MeResponse, removeAvatar } from "../api";
 import Avatar from "./Avatar";
 import AvatarPicker from "./AvatarPicker";
+import AppIconDialog from "./AppIconDialog";
 import ChangePasswordDialog from "./ChangePasswordDialog";
 import InfoButton from "../help/InfoButton";
 import { Icon } from "./icons";
@@ -23,6 +24,7 @@ function AccountMenuItems({
   const [changingPassword, setChangingPassword] = useState(false);
   const [managingPasskeys, setManagingPasskeys] = useState(false);
   const [managingDevices, setManagingDevices] = useState(false);
+  const [choosingIcon, setChoosingIcon] = useState(false);
   return (
     <>
       <div className="account-menu__identity">
@@ -67,6 +69,9 @@ function AccountMenuItems({
           Devices
         </button>
       </div>
+      <button type="button" onClick={() => setChoosingIcon(true)}>
+        App icon (this device)
+      </button>
       <button type="button" onClick={onLogout}>
         Log out
       </button>
@@ -90,6 +95,14 @@ function AccountMenuItems({
       )}
       {managingPasskeys && <PasskeysDialog onClose={() => setManagingPasskeys(false)} />}
       {managingDevices && <DevicesDialog onClose={() => setManagingDevices(false)} />}
+      {choosingIcon && (
+        <AppIconDialog
+          onClose={() => {
+            setChoosingIcon(false);
+            onPasswordDialogClosed?.();
+          }}
+        />
+      )}
     </>
   );
 }

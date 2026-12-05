@@ -37,7 +37,7 @@ def _assets():
     ]
 
 
-def _setup(tmp_path):
+def _setup(tmp_path, people=None):
     app = create_app()
     conn = app_db.connect(tmp_path / "data")
     app.dependency_overrides[session_auth.get_db] = lambda: conn
@@ -45,7 +45,7 @@ def _setup(tmp_path):
         tmp_path / "media_cache"
     )
     client = TestClient(app, base_url="https://testserver")
-    people = [
+    people = people or [
         # asset 4 (index 3) is hidden
         FixturePerson(ANN, "Ann", "D0000000-0000-0000-0000-000000000001", [0, 1, 3]),
         FixturePerson(BEN, "Ben", "D0000000-0000-0000-0000-000000000002", [1, 4]),
@@ -232,8 +232,20 @@ def test_migration_19_flags_indexed_libraries_for_reindex(tmp_path):
         conn.execute("ALTER TABLE assets DROP COLUMN place_offline")  # D41
         conn.execute("ALTER TABLE users DROP COLUMN avatar_version")  # 26 (#256)
         conn.execute("ALTER TABLE users DROP COLUMN show_on_profiles")  # 31 (#519)
-        conn.execute("ALTER TABLE sessions DROP COLUMN device_name")  # 32 (#551)
+        conn.execute("ALTER TABLE sessions DROP COLUMN device_name")  # 34 (#551)
         conn.execute("ALTER TABLE assets DROP COLUMN is_syndicated")  # migration 27
+        conn.execute("ALTER TABLE assets DROP COLUMN lens_model")  # migration 33 (#548)
+        conn.execute(
+            "ALTER TABLE assets DROP COLUMN focal_length"
+        )  # migration 33 (#548)
+        conn.execute("ALTER TABLE assets DROP COLUMN aperture")  # migration 33 (#548)
+        conn.execute(
+            "ALTER TABLE assets DROP COLUMN shutter_speed"
+        )  # migration 33 (#548)
+        conn.execute("ALTER TABLE assets DROP COLUMN iso")  # migration 33 (#548)
+        conn.execute(
+            "ALTER TABLE assets DROP COLUMN exposure_bias"
+        )  # migration 33 (#548)
         for column in (  # migration 28 (#461)
             "indexed_identity",
             "in_place_since",
@@ -286,5 +298,154 @@ def test_unnamed_label_is_the_same_on_each_request_and_ties_break_by_id(tmp_path
         assert first == again
         labels = {p["id"]: p["label"] for p in first}
         assert labels[NOBODY_BIG] == "Person A" and labels[NOBODY] == "Person B"
+    finally:
+        conn.close()
+
+
+FEW, HIDDEN_PERSON, OUT_OF_ALBUM, OUT_OF_ALBUM_UNNAMED = (
+    f"C1000000-0000-0000-0000-00000000000{n}" for n in (1, 2, 3, 4)
+)
+
+
+def test_only_the_persons_photos_people_album_shows_are_indexed(tmp_path):
+    people = [
+        # Exactly the minimum number of faces: listed.
+        FixturePerson(ANN, "Ann", "D0000000-0000-0000-0000-000000000001", [0, 1]),
+        FixturePerson(
+            FEW,
+            "Fewfaces",
+            "D1000000-0000-0000-0000-000000000001",
+            [0, 2],
+            face_count=indexer.PEOPLE_MIN_FACES - 1,
+        ),
+        FixturePerson(
+            HIDDEN_PERSON,
+            "Hiddenperson",
+            "D1000000-0000-0000-0000-000000000002",
+            [1, 2],
+            face_count=40,
+            hidden=True,
+        ),
+        FixturePerson(
+            OUT_OF_ALBUM,
+            "Outsider",
+            "D1000000-0000-0000-0000-000000000003",
+            [2, 4],
+            face_count=500,
+            in_album=False,
+        ),
+        FixturePerson(
+            OUT_OF_ALBUM_UNNAMED,
+            "x",
+            "D1000000-0000-0000-0000-000000000004",
+            [0, 1, 2, 4, 5],
+            named=False,
+            in_album=False,
+        ),
+    ]
+    conn, client, library_id = _setup(tmp_path, people)
+    try:
+        _login(conn, client, "alice", library_id)
+        body = client.get(f"/api/libraries/{library_id}/people").json()
+        assert [p["id"] for p in body["people"]] == [ANN]
+
+        # Nothing of the others is kept: no row, photo links or faces.
+        assert {r["uuid"] for r in conn.execute("SELECT uuid FROM people")} == {ANN}
+        for table in ("asset_people", "faces"):
+            assert (
+                conn.execute(
+                    f"SELECT COUNT(DISTINCT person_id) FROM {table}"
+                ).fetchone()[0]
+                == 1
+            )
+
+        for person, name in (
+            (FEW, "Fewfaces"),
+            (HIDDEN_PERSON, "Hiddenperson"),
+            (OUT_OF_ALBUM, "Outsider"),
+        ):
+            assert (
+                client.get(
+                    f"/api/libraries/{library_id}/assets", params={"person": person}
+                ).status_code
+                == 404
+            )
+            response = client.get(
+                f"/api/libraries/{library_id}/search", params={"q": name}
+            )
+            assert response.status_code == 200 and response.json()["items"] == []
+        response = client.get(
+            f"/api/libraries/{library_id}/search", params={"q": "Ann"}
+        )
+        assert {i["id"] for i in response.json()["items"]} == {_uuid(1), _uuid(2)}
+    finally:
+        conn.close()
+
+
+def test_a_reindex_drops_a_person_photos_no_longer_shows(tmp_path):
+    import sqlite3
+
+    conn, client, library_id = _setup(tmp_path)
+    try:
+        _login(conn, client, "alice", library_id)
+        url = f"/api/libraries/{library_id}/people"
+        assert BEN in {p["id"] for p in client.get(url).json()["people"]}
+
+        package = conn.execute("SELECT path FROM libraries").fetchone()["path"]
+        photos = sqlite3.connect(f"{package}/database/Photos.sqlite")
+        photos.execute(
+            "UPDATE ZPERSON SET ZMANUALORDER = -1 WHERE ZPERSONUUID = ?", (BEN,)
+        )
+        photos.commit()
+        photos.close()
+        indexer.index_library(conn, library_id, package, force=True)
+
+        assert [p["id"] for p in client.get(url).json()["people"]] == [
+            ANN,
+            NOBODY_BIG,
+            NOBODY,
+        ]
+        assert (
+            client.get(
+                f"/api/libraries/{library_id}/assets", params={"person": BEN}
+            ).status_code
+            == 404
+        )
+    finally:
+        conn.close()
+
+
+def test_migration_32_flags_indexed_libraries_for_reindex(tmp_path):
+    conn = app_db.connect(tmp_path / "data")
+    try:
+        for column in (
+            "lens_model",
+            "focal_length",
+            "aperture",
+            "shutter_speed",
+            "iso",
+            "exposure_bias",
+        ):
+            conn.execute(
+                f"ALTER TABLE assets DROP COLUMN {column}"
+            )  # migration 33 (#548)
+        conn.execute("ALTER TABLE sessions DROP COLUMN device_name")  # 34 (#551)
+        conn.execute("PRAGMA user_version = 32")
+        conn.execute(
+            "INSERT INTO libraries (display_name, path, last_indexed_signature) VALUES ('A', 'a', 'sig')"
+        )
+        conn.execute("INSERT INTO libraries (display_name, path) VALUES ('B', 'b')")
+        conn.commit()
+
+        app_db.migrate(conn)
+
+        flags = {
+            r["display_name"]: r["reindex_needed"]
+            for r in conn.execute("SELECT * FROM libraries")
+        }
+        assert flags == {"A": 1, "B": 0}
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == len(
+            app_db._MIGRATIONS
+        )
     finally:
         conn.close()

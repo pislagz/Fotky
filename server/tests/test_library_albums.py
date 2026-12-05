@@ -282,6 +282,18 @@ def test_migration_flags_indexed_libraries_for_reindex(tmp_path):
         conn.execute("ALTER TABLE assets DROP COLUMN place_offline")  # D41
         conn.execute("ALTER TABLE users DROP COLUMN avatar_version")  # 26 (#256)
         conn.execute("ALTER TABLE assets DROP COLUMN is_syndicated")  # migration 27
+        conn.execute("ALTER TABLE assets DROP COLUMN lens_model")  # migration 33 (#548)
+        conn.execute(
+            "ALTER TABLE assets DROP COLUMN focal_length"
+        )  # migration 33 (#548)
+        conn.execute("ALTER TABLE assets DROP COLUMN aperture")  # migration 33 (#548)
+        conn.execute(
+            "ALTER TABLE assets DROP COLUMN shutter_speed"
+        )  # migration 33 (#548)
+        conn.execute("ALTER TABLE assets DROP COLUMN iso")  # migration 33 (#548)
+        conn.execute(
+            "ALTER TABLE assets DROP COLUMN exposure_bias"
+        )  # migration 33 (#548)
         for column in (  # migration 28 (#461)
             "indexed_identity",
             "in_place_since",
@@ -293,7 +305,7 @@ def test_migration_flags_indexed_libraries_for_reindex(tmp_path):
         ):
             conn.execute(f"ALTER TABLE libraries DROP COLUMN {column}")
         conn.execute("ALTER TABLE users DROP COLUMN show_on_profiles")  # 31 (#519)
-        conn.execute("ALTER TABLE sessions DROP COLUMN device_name")  # 32 (#551)
+        conn.execute("ALTER TABLE sessions DROP COLUMN device_name")  # 34 (#551)
         for column in ("utilities_enabled", "utilities_imports", "utilities_hidden"):
             conn.execute(f"ALTER TABLE libraries DROP COLUMN {column}")  # #518
         conn.execute("DROP TRIGGER assets_fts_delete")  # D36

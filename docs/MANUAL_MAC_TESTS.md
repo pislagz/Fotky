@@ -31,7 +31,7 @@ find "LIBRARY" -exec stat -c '%n %s %Y' {} + | sort > /tmp/before.txt   # Linux
 shasum -a 256 "LIBRARY"/database/*.sqlite* | sort > /tmp/before.sha256
 
 # 3. Run the probe. OSXPHOTOS_NO_VERSION_CHECK=1 matches what the server
-# sets in production (see CLAUDE.md "Offline at runtime") -- osxphotos must
+# sets in production (see docs/SPEC.md, offline rules) -- osxphotos must
 # not phone PyPI even here. Record every printed line: library_path,
 # db_version, photos_version, asset_count, open_mode. A refused version
 # exits 1 and prints the admin-facing message instead -- record that text

@@ -850,7 +850,7 @@ def read_audit_log_csv(
 # Settings -- session lifetimes are read live by session_auth.py's
 # session_lifetime_seconds; thumb size/quality, the zip limit, and map
 # tiles are stored here now and read by their own features later
-# (Phase 3 and P2.3, per docs/TASKS.md).
+# (Phase 3 and the map work, per docs/SPEC.md).
 # --------------------------------------------------------------------------
 
 _SETTINGS_DEFAULTS: dict[str, int | str | None] = {

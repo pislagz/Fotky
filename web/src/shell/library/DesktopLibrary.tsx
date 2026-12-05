@@ -40,9 +40,11 @@ import { useLibrarySummary } from "./useLibrarySummary";
 import { useDeepLinkOpen } from "./useDeepLinkOpen";
 import { useLibraryAssets } from "./useLibraryAssets";
 import { useLandOnPeriod, useOldestFirstScroll, useViewerIndex } from "./useOldestFirstScroll";
-import { InfoRows } from "../viewer/InfoRows";
+import { InfoCards } from "../viewer/InfoCards";
+import { InfoRows, OriginalMissingNote } from "../viewer/InfoRows";
 import { useAssetDetailState, useSelectionSummary } from "../viewer/useAssetDetail";
-import { buildInfoRows, buildSelectionRows } from "../viewer/viewerInfo";
+import { escapeStep } from "../viewer/viewerKeys";
+import { buildSelectionRows } from "../viewer/viewerInfo";
 import FadeImage from "./FadeImage";
 import { useSlidingPill } from "./useSlidingPill";
 import { isTypingTarget, shortcutAction } from "../shortcuts";
@@ -247,6 +249,9 @@ export default function DesktopLibrary({
   const selectionIds = useMemo(() => (selected.size > 0 ? Array.from(selected) : null), [selected]);
   const { summary: selectionSummary, failed: selectionFailed } = useSelectionSummary(libraryId, selectionIds);
   const selectionHasEdited = (selectionSummary?.edited ?? 0) > 0;
+  // The right-click menu is for one cell, so it asks that asset's own detail
+  // whether it has an edit (#535); until that resolves the item stays hidden.
+  const { detail: contextDetail } = useAssetDetailState(libraryId, contextMenu?.id ?? null);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const cellRefs = useRef<Map<string, HTMLElement>>(new Map());
@@ -298,7 +303,7 @@ export default function DesktopLibrary({
     estimateSize: (index) => rowSize(rows[index]),
     overscan: 6,
   });
-  const { scrollToEnd: scrollToLoadedEnd } = useOldestFirstScroll({
+  const { scrollToEnd: scrollToLoadedEnd, glideOnNextEnd } = useOldestFirstScroll({
     scrollRef,
     rows,
     rowSize,
@@ -308,10 +313,12 @@ export default function DesktopLibrary({
   // The newest photos are past an anchored window: reload from the newest.
   const scrollToEnd = useCallback(
     (smooth?: boolean) => {
-      if (hasNewer) setAnchorKey(null);
-      else scrollToLoadedEnd(smooth);
+      if (hasNewer) {
+        if (smooth) glideOnNextEnd();
+        setAnchorKey(null);
+      } else scrollToLoadedEnd(smooth);
     },
-    [hasNewer, scrollToLoadedEnd],
+    [hasNewer, scrollToLoadedEnd, glideOnNextEnd],
   );
 
   // Row heights depend on the container width and column count, but the
@@ -981,18 +988,22 @@ export default function DesktopLibrary({
     setViewerIndex(null);
   }, [filterKey]);
 
-  // Esc clears the selection only when nothing layered on top (Viewer, modal,
-  // menus) is open -- those own the first Esc.
+  // Esc peels one layer: the open Info pane first, then the selection. Only
+  // when nothing layered on top (Viewer, modal, menus) is open -- those own
+  // the first Esc.
   const hasSelection = selected.size > 0;
   const overlayOpen = viewerIndex !== null || contextMenu !== null || exportFlow.state.phase !== "idle";
   useEffect(() => {
-    if (!hasSelection || overlayOpen) return;
+    if ((!hasSelection && !infoOpen) || overlayOpen) return;
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setSelected(new Set());
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const step = escapeStep({ infoOpen, viewerOpen: false, hasSelection });
+      if (step === "close-info") setInfoOpen(false);
+      else if (step === "clear-selection") setSelected(new Set());
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [hasSelection, overlayOpen]);
+  }, [hasSelection, infoOpen, overlayOpen]);
 
   // #217 Cmd/Ctrl shortcuts, on the window so they work wherever focus sits
   // (after a click on empty space, or on a toolbar button) but never while
@@ -1302,7 +1313,10 @@ export default function DesktopLibrary({
               <p className="desktop-library__info-empty">{selectionFailed ? "Couldn't load info." : "Loading…"}</p>
             )
           ) : infoDetail ? (
-            <InfoRows rows={buildInfoRows(infoDetail, { includeFile: true })} className="desktop-library__info-rows" />
+            <>
+              <OriginalMissingNote available={infoDetail.original_available} className="viewer-info-note desktop-library__info-note" />
+              <InfoCards detail={infoDetail} />
+            </>
           ) : (
             <p className="desktop-library__info-empty">{!focusedId ? "No Selection" : infoFailed ? "Couldn't load info." : "Loading…"}</p>
           )}
@@ -1348,9 +1362,11 @@ export default function DesktopLibrary({
           <button type="button" role="menuitem" onClick={() => pickContext((item) => transfer.download([item]))}>
             Download
           </button>
-          <button type="button" role="menuitem" onClick={() => pickContext((item) => transfer.download([item], { unmodified: true }))}>
-            Download Unmodified Original
-          </button>
+          {contextDetail?.has_edited && (
+            <button type="button" role="menuitem" onClick={() => pickContext((item) => transfer.download([item], { unmodified: true }))}>
+              Download Unmodified Original
+            </button>
+          )}
           {transfer.caps.folder && (
             <button type="button" role="menuitem" onClick={() => pickContext((item) => void transfer.exportToFolder([item]))}>
               Export to Folder…

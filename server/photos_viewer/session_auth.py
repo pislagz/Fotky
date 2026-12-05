@@ -2,7 +2,7 @@
 
 Named `session_auth.py`, not `auth.py` plus a `tokens.py`/`credentials.py`
 pair, because this project's tooling cannot read a path containing "token"
-or "credential" (see CLAUDE.md, "Filenames the runner can read").
+or "credential".
 
 The cookie value is a random, unguessable string (`secrets.token_urlsafe`),
 never a bearer secret shared across users (contrast `photokit-api`, see
@@ -56,7 +56,7 @@ logger = logging.getLogger(__name__)
 
 COOKIE_NAME = "session"
 
-# Lifetimes are configurable (CLAUDE.md / docs/SPEC.md: "long lifetime for
+# Lifetimes are configurable (docs/SPEC.md: "long lifetime for
 # the installed PWA, shorter for desktop by default"). Settings UI (P1.10)
 # will eventually write these into app.db; until then, the environment is
 # the configuration surface, read fresh on every call so a test can
@@ -981,7 +981,7 @@ def _trusted_tailscale_user_login(request: Request) -> str | None:
     """The `Tailscale-User-Login` header, but only when it could actually
     have been set by `tailscale serve` -- i.e. the direct peer is loopback
     or a configured `PHOTOS_VIEWER_TRUSTED_PROXIES` entry, the same trust
-    boundary `_ip_lockout_key` uses (see its docstring and CLAUDE.md). A
+    boundary `_ip_lockout_key` uses (see its docstring). A
     header from any other peer is ignored outright, not just distrusted for
     lockout accounting: otherwise any LAN client reaching this port could
     set the header itself and walk straight through the allow-list below.
@@ -1062,9 +1062,9 @@ def require_library_assignment(
     caller, so "the library doesn't exist" and "it exists but isn't
     assigned to you" are indistinguishable -- same status, same query shape
     -- including for an admin who hasn't assigned the library to themselves
-    (CLAUDE.md's access-control scenario: admin routes are 403 for a
+    (the access-control scenario: admin routes are 403 for a
     non-admin, but *this* guard treats an admin like anyone else, since
-    `library_assignments` has no admin-bypass row). See CLAUDE.md, "Foreign
+    `library_assignments` has no admin-bypass row). See docs/SPEC.md, "Foreign
     library and asset ids return 404", for why this isn't a 403.
     """
     row = db.execute(
