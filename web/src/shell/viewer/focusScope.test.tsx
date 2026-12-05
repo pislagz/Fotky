@@ -107,22 +107,19 @@ describe("Viewer focus (D59)", () => {
     expect(document.activeElement).toBe(document.querySelector('[data-asset-id="a1"]'));
   });
 
-  it("phone: the Info sheet makes everything it covers unfocusable and returns focus to Info", async () => {
+  it("phone: Info keeps the toolbar usable (no overlay) and Info again closes it", async () => {
     mockFetch(() => new Response("{}", { status: 404 }));
     render(<MobileViewer libraryId={1} items={[item("a1", "2024-05-10T10:00:00")]} index={0} onIndexChange={() => {}} onClose={() => {}} />);
     const toggle = screen.getByLabelText("Info");
     toggle.focus();
     fireEvent.click(toggle);
     const sheet = await screen.findByTestId("viewer-info-sheet");
-    // The covered toolbar, icon row and filmstrip are inert; the sheet is not.
-    expect(toggle.closest("[inert]")).not.toBeNull();
-    expect(screen.getByLabelText("Close").closest("[inert]")).not.toBeNull();
-    expect(sheet.closest("[inert]")).toBeNull();
-    expect(sheet.contains(document.activeElement)).toBe(true);
-
-    fireEvent.click(screen.getByLabelText("Close info"));
-    await waitFor(() => expect(screen.queryByTestId("viewer-info-sheet")).toBeNull());
     expect(toggle.closest("[inert]")).toBeNull();
+    expect(sheet.closest("[inert]")).toBeNull();
+    expect(screen.queryByLabelText("Close info")).toBeNull();
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(screen.queryByTestId("viewer-info-sheet")).toBeNull());
     expect(document.activeElement).toBe(toggle);
     act(() => {});
   });

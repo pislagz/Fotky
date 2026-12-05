@@ -3,13 +3,13 @@ import type { AssetListItem } from "../../api";
 import { assetAlt } from "../assetAlt";
 import { Icon, type IconName } from "../icons";
 import TransferHud from "../export/TransferHud";
+import { downloadItem } from "../export/downloadItem";
 import { useExport } from "../export/useExport";
 import { canCopyImage, copyAssetImage, copyAssetLink } from "./download";
 import { useViewerActions } from "./ViewerActionsContext";
 import { Filmstrip } from "./Filmstrip";
-import MiniMap from "../map/MiniMap";
-import { useOutsidePress } from "../useOutsidePress";
-import { InfoRows, OriginalMissingNote, OriginalOutsideNote } from "./InfoRows";
+import { InfoCards } from "./InfoCards";
+import { OriginalMissingNote, OriginalOutsideNote } from "./InfoRows";
 import { useAssetDetailState } from "./useAssetDetail";
 import { useViewerMedia } from "./useViewerMedia";
 import { thumbnailFor, useFocusScope } from "./focusScope";
@@ -21,7 +21,7 @@ import { ViewerStill } from "./ViewerStill";
 import { gridThumbUrl, previewThumbUrl } from "./mediaUrls";
 import * as g from "./gestures";
 import { viewerKeyAction } from "./viewerKeys";
-import { buildInfoRows, formatShortPlaceName } from "./viewerInfo";
+import { formatShortPlaceName } from "./viewerInfo";
 import { type ViewerTitle, formatViewerTitle } from "./viewerTitle";
 import { useChromeVisibility } from "./useChromeVisibility";
 import { useBarHeightVar } from "../useBarHeightVar";
@@ -123,6 +123,12 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
 
   const exportFlow = useExport(libraryId);
   const [infoOpen, setInfoOpen] = useState(false);
+  // The sheet stays mounted while it animates closed (#548a).
+  const [infoMounted, setInfoMounted] = useState(false);
+  const infoSheetRef = useRef<HTMLDivElement | null>(null);
+  const infoTravel = useRef(1);
+  const infoP = useRef(0);
+  const infoCloseTimer = useRef<number | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
   // Playing video hides the chrome after 2.5 s; pause (or a tap) brings it back.
@@ -136,9 +142,7 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
   // True while a release (settle, spring-back, tap zoom) animates.
   const [animating, setAnimating] = useState(false);
   const scale = view.scale;
-  const sheetRef = useRef<HTMLDivElement | null>(null);
   const infoButtonRef = useRef<HTMLButtonElement | null>(null);
-  useOutsidePress(infoOpen, [sheetRef, infoButtonRef], () => setInfoOpen(false));
   // D59: the library behind is inert while the Viewer is open; focus goes back
   // to the thumbnail it was opened from.
   const openedFromId = useRef(item?.id);
@@ -146,12 +150,142 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
   shownId.current = item?.id;
   // The tile the close zoom lands on; the opener's if that one is gone.
   useFocusScope(rootRef, { restoreTo: () => thumbnailFor(shownId.current) ?? thumbnailFor(openedFromId.current) });
-  // D23/D59: the Info sheet covers the toolbar and filmstrip, so while it is
-  // open only the sheet is reachable; closing it puts focus back on Info.
-  useFocusScope(sheetRef, {
-    active: infoOpen,
-    initialFocus: () => sheetRef.current?.querySelector<HTMLElement>("button") ?? null,
-  });
+  // #548: Info is not an overlay. The photo shrinks to the top and the cards
+  // slide up under it, so nothing is made inert; Info toggles it. The gesture
+  // writes `--info-p` straight onto the root (no React render per frame) and
+  // CSS turns it into transforms, so the drag is 1:1 with the finger.
+  function setInfoProgress(p: number) {
+    infoP.current = p;
+    rootRef.current?.style.setProperty("--info-p", String(p));
+  }
+
+  function infoDragging(on: boolean) {
+    const root = rootRef.current;
+    const sheet = infoSheetRef.current;
+    // Grabbed mid-animation: freeze at where the sheet visibly is, not at its target.
+    if (on && root?.dataset.infoMotion === "settle" && sheet && sheet.offsetHeight > 0) {
+      const ty = new DOMMatrixReadOnly(getComputedStyle(sheet).transform).m42;
+      setInfoProgress(g.clamp(1 - ty / sheet.offsetHeight, 0, 1));
+    }
+    // A data attribute, not a class: React owns `className` and rewrites it.
+    if (root) {
+      if (on) root.dataset.infoMotion = "drag";
+      else delete root.dataset.infoMotion;
+    }
+  }
+
+  function clearInfoCloseTimer() {
+    if (infoCloseTimer.current !== null) {
+      window.clearTimeout(infoCloseTimer.current);
+      infoCloseTimer.current = null;
+    }
+  }
+
+  // Mount at the closed position and measure the photo's resting box.
+  function mountInfo() {
+    clearInfoCloseTimer();
+    if (infoMounted) return;
+    const rect = stageRef.current?.getBoundingClientRect();
+    const targetH = window.innerHeight * 0.42;
+    const stageH = rect?.height || window.innerHeight;
+    const root = rootRef.current;
+    root?.style.setProperty("--info-photo-scale", String(Math.min(1, targetH / stageH)));
+    const top = (rect?.top ?? 0) + targetH;
+    root?.style.setProperty("--info-top", `${top}px`);
+    infoTravel.current = Math.max(1, window.innerHeight - top);
+    setInfoProgress(0);
+    setInfoMounted(true);
+  }
+
+  // Release: animate from wherever the finger left it to open or closed.
+  function settleInfo(open: boolean) {
+    const root = rootRef.current;
+    clearInfoCloseTimer();
+    setInfoOpen(open);
+    if (!root) return;
+    delete root.dataset.infoMotion;
+    if (prefersReducedMotion()) {
+      setInfoProgress(open ? 1 : 0);
+      if (!open) setInfoMounted(false);
+      return;
+    }
+    root.dataset.infoMotion = "settle";
+    setInfoProgress(open ? 1 : 0);
+    infoCloseTimer.current = window.setTimeout(() => {
+      infoCloseTimer.current = null;
+      if (root.dataset.infoMotion === "settle") delete root.dataset.infoMotion;
+      if (!open) setInfoMounted(false);
+    }, g.INFO_SETTLE_MS);
+  }
+
+  // Info opened or closed by a button, the menu, a tap, or a new photo.
+  useEffect(() => {
+    if (infoOpen) {
+      setView(g.FIT);
+      mountInfo();
+      // Two frames: the sheet must paint closed once, or there is nothing to animate from.
+      const first = requestAnimationFrame(() => requestAnimationFrame(() => settleInfo(true)));
+      return () => cancelAnimationFrame(first);
+    }
+    const busy = rootRef.current?.dataset.infoMotion !== undefined;
+    if (infoMounted && !busy) {
+      if (infoP.current > 0) settleInfo(false);
+      else setInfoMounted(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [infoOpen]);
+
+  useEffect(() => () => clearInfoCloseTimer(), []);
+
+  // The cards scroll; a downward pull from their top drags the sheet instead.
+  // Native listeners: React's touch handlers are passive and cannot cancel the scroll.
+  useEffect(() => {
+    const sheet = infoSheetRef.current;
+    if (!sheet) return;
+    let startY = 0;
+    let pulling = false;
+    let samples: { y: number; t: number }[] = [];
+    function start(event: globalThis.TouchEvent) {
+      if (event.touches.length !== 1) return;
+      startY = event.touches[0].clientY;
+      pulling = false;
+      samples = [{ y: startY, t: Date.now() }];
+    }
+    function move(event: globalThis.TouchEvent) {
+      if (event.touches.length !== 1) return;
+      const y = event.touches[0].clientY;
+      const dy = y - startY;
+      samples.push({ y, t: Date.now() });
+      if (samples.length > 12) samples.shift();
+      if (!pulling) {
+        if (dy <= 0 || sheet!.scrollTop > 0) {
+          // Scrolling the cards; re-arm from here so a later pull starts at 0.
+          if (sheet!.scrollTop > 0 || dy < 0) startY = y;
+          return;
+        }
+        pulling = true;
+        infoDragging(true);
+      }
+      if (event.cancelable) event.preventDefault();
+      setInfoProgress(g.clamp(1 - (y - startY) / infoTravel.current, 0, 1));
+    }
+    function end() {
+      if (!pulling) return;
+      pulling = false;
+      settleInfo(g.infoSettles(infoP.current, -g.velocityOf(samples.map((p) => ({ x: 0, y: p.y, t: p.t }))).y));
+    }
+    sheet.addEventListener("touchstart", start, { passive: true });
+    sheet.addEventListener("touchmove", move, { passive: false });
+    sheet.addEventListener("touchend", end);
+    sheet.addEventListener("touchcancel", end);
+    return () => {
+      sheet.removeEventListener("touchstart", start);
+      sheet.removeEventListener("touchmove", move);
+      sheet.removeEventListener("touchend", end);
+      sheet.removeEventListener("touchcancel", end);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [infoMounted]);
 
   const gesture = useRef<Gesture>({
     mode: "none",
@@ -354,11 +488,19 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
       if (!axis) return;
       state.mode = axis === "horizontal" ? "page" : dy > 0 ? "dismiss" : "swipeup";
       clearTapTimer();
+      if ((state.mode === "swipeup" && !infoOpen) || (state.mode === "dismiss" && infoOpen)) {
+        mountInfo();
+        infoDragging(true);
+      }
     }
     if (state.mode === "page") {
       setPageDx(g.pagingOffset(dx, index > 0, index < items.length - 1, box.w));
     } else if (state.mode === "dismiss") {
-      setDrag({ x: dx, y: Math.max(0, dy) });
+      // With Info open a swipe down drags the sheet, not the viewer.
+      if (infoOpen) setInfoProgress(g.clamp(1 - Math.max(0, dy) / infoTravel.current, 0, 1));
+      else setDrag({ x: dx, y: Math.max(0, dy) });
+    } else if (state.mode === "swipeup") {
+      if (!infoOpen) setInfoProgress(g.clamp(-dy / infoTravel.current, 0, 1));
     } else if (state.mode === "pan") {
       const bounds = g.panBounds(state.view0.scale, fitOf(box), box);
       setView({ scale: state.view0.scale, ...g.clampPan({ x: state.view0.x + dx, y: state.view0.y + dy }, bounds) });
@@ -420,6 +562,11 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
       !state.longPressed &&
       !onControl
     ) {
+      // Info open: a tap on the photo puts it back, like iOS.
+      if (infoOpen) {
+        settleInfo(false);
+        return;
+      }
       if (!state.multiTouch && Date.now() - state.startT < g.DOUBLE_TAP_MS) {
         state.lastTapTime = Date.now();
         state.lastTapX = state.startX;
@@ -445,13 +592,15 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
         commitPage(decision, box.w);
       }
     } else if (mode === "dismiss") {
-      if (g.shouldDismiss(state.dy, velocity.y)) {
+      if (infoOpen) {
+        settleInfo(g.infoSettles(infoP.current, -velocity.y));
+      } else if (g.shouldDismiss(state.dy, velocity.y)) {
         dismiss(dragFrame(drag, g.dismissLook(drag.y).scale));
       } else {
         animate(() => setDrag({ x: 0, y: 0 }));
       }
     } else if (mode === "swipeup") {
-      if (state.dy < -g.INFO_SWIPE_UP_PX) setInfoOpen(true);
+      if (!infoOpen) settleInfo(g.infoSettles(infoP.current, -velocity.y));
     }
   }
 
@@ -478,6 +627,14 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
       label: "Download",
       icon: "download",
       run: () => void exportFlow.share([item]),
+    });
+  }
+  // #578: same rule as desktop (#535): only an edited item has a different original.
+  if (detail?.has_edited && !detail.original_outside_library) {
+    moreRows.push({
+      label: "Download Unmodified Original",
+      icon: "download",
+      run: () => void downloadItem(libraryId, item, { unmodified: true }).catch(() => {}),
     });
   }
   if (fromOtherView && actions.showInLibrary) {
@@ -523,7 +680,6 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
       } as CSSProperties)
     : undefined;
   const stillOnError = media.showingOriginal || media.wantsOriginal ? media.onOriginalError : undefined;
-  const infoRows = detail ? buildInfoRows(detail) : [];
   // #211: line 1 relative day, line 2 "time . place"; Info keeps the full date.
   // #416: never blank. Until this asset's detail lands keep the last title (or
   // derive one from the list item's date); never render an empty line 1.
@@ -536,7 +692,7 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
 
   return (
     <div
-      className={`mobile-viewer${closing ? " is-closing" : ""}${chromeHidden ? " is-chrome-hidden" : ""}`}
+      className={`mobile-viewer${closing ? " is-closing" : ""}${chromeHidden ? " is-chrome-hidden" : ""}${infoOpen ? " is-info-open" : ""}${infoMounted ? " has-info" : ""}`}
       data-testid="mobile-viewer"
       ref={rootRef}
       tabIndex={-1}
@@ -717,6 +873,12 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
         )}
         <OriginalOutsideNote outside={detail?.original_outside_library} className="viewer-outside-banner" />
       </div>
+      {infoMounted && (
+        <div className="mobile-viewer__info-sheet" data-testid="viewer-info-sheet" ref={infoSheetRef}>
+          <OriginalMissingNote available={detail?.original_available} className="viewer-info-note mobile-viewer__info-note" />
+          <InfoCards detail={detail} />
+        </div>
+      )}
       <div ref={bottomBarRef} className="mobile-viewer__bottombar">
         <Filmstrip
           libraryId={libraryId}
@@ -746,30 +908,13 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
             type="button"
             className="mobile-library__glass-button mobile-viewer__bar-button"
             aria-pressed={infoOpen}
-            onClick={() => setInfoOpen((value) => !value)}
+            onClick={() => (infoOpen ? settleInfo(false) : setInfoOpen(true))}
             aria-label="Info"
           >
             <Icon name="info" size={20} filled={infoOpen} />
           </button>
         </div>
       </div>
-      {infoOpen && (
-        <div className="mobile-viewer__info-sheet" data-testid="viewer-info-sheet" ref={sheetRef}>
-          <button
-            type="button"
-            className="mobile-viewer__info-sheet-close"
-            onClick={() => setInfoOpen(false)}
-            aria-label="Close info"
-          >
-            <Icon name="close" size={16} />
-          </button>
-          <OriginalMissingNote available={detail?.original_available} className="viewer-info-note mobile-viewer__info-note" />
-          <InfoRows rows={infoRows} className="mobile-viewer__info-rows" />
-          {detail?.latitude != null && detail.longitude != null && (
-            <MiniMap latitude={detail.latitude} longitude={detail.longitude} />
-          )}
-        </div>
-      )}
       <TransferHud flow={exportFlow} layout="phone" />
     </div>
   );
