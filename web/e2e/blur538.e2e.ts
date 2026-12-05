@@ -155,7 +155,7 @@ test("#538 viewer Info sheet is sharp", async ({ page }) => {
   await expect(sheet).toBeVisible();
   await page.waitForTimeout(800);
   await shot(page, "sheet");
-  await expectOnTop(page, '[data-testid="viewer-info-sheet"] h2, [data-testid="viewer-info-sheet"] button');
+  await expectOnTop(page, '[data-testid="viewer-info-sheet"] .info-card__primary, [data-testid="viewer-info-sheet"] button');
 });
 
 // Guard: in every phone view, no backdrop-filter element contains the header text or
