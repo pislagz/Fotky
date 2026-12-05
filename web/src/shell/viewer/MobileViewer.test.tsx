@@ -560,6 +560,17 @@ describe("MobileViewer", () => {
       expect(screen.queryByRole("menu")).toBeNull();
     });
 
+    it("Download Unmodified Original shows for edited items only (#578)", async () => {
+      mockDetail({ a1: makeDetail("a1", { has_edited: true }) });
+      const menu = openMenu();
+      await waitFor(() => expect(labels(menu)).toContain("Download Unmodified Original"));
+      cleanup();
+      mockDetail({ a1: makeDetail("a1") });
+      const plain = openMenu();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(labels(plain)).not.toContain("Download Unmodified Original");
+    });
+
     it("Copy Photo shows only where clipboard images work, and writes a PNG item", async () => {
       mockDetail({ a1: makeDetail("a1") });
       expect(labels(openMenu())).not.toContain("Copy Photo");
@@ -653,8 +664,8 @@ describe("MobileViewer", () => {
     expect(sheet).toHaveTextContent("Alex");
     expect(sheet).toHaveTextContent("Trip");
     expect(sheet).toHaveTextContent("San Francisco, CA");
-    // Mobile's info sheet omits file name/size; that's desktop-only.
-    expect(sheet).not.toHaveTextContent("a1.jpg");
+    // iOS shows the file name under the date (#548).
+    expect(sheet).toHaveTextContent("a1.jpg");
   });
 
 
@@ -910,14 +921,49 @@ describe("favorite status styling (#131)", () => {
   });
 });
 
-describe("MobileViewer info sheet styling (#112)", () => {
-  it("is opaque so the icon row and filmstrip do not show through", () => {
-    const css = readFileSync(join(__dirname, "..", "shell.css"), "utf-8");
-    const rule = /\.mobile-viewer__info-sheet \{([^}]*)\}/.exec(css)?.[1] ?? "";
-    expect(rule).toMatch(/background:\s*var\(--surface-dark\)\s*;/);
-    expect(rule).not.toMatch(/rgba/);
-    const tokens = readFileSync(join(__dirname, "..", "tokens.css"), "utf-8");
-    expect(tokens).toMatch(/--surface-dark:\s*#[0-9a-f]{6}\s*;/i);
+describe("MobileViewer Info layout (#548b)", () => {
+  const css = () => readFileSync(join(__dirname, "..", "shell.css"), "utf-8");
+  it("the sheet and photo move by transform from --info-p only, with a measured resting box", () => {
+    const sheet = /^\.mobile-viewer__info-sheet \{([^}]*)\}/m.exec(css())?.[1] ?? "";
+    expect(sheet).toMatch(/background:\s*var\(--surface-black\)\s*;/);
+    expect(sheet).toMatch(/transform:\s*translateY\(calc\(\(1 - var\(--info-p/);
+    expect(sheet).toMatch(/touch-action:\s*pan-y/);
+    expect(sheet).toMatch(/overscroll-behavior:\s*contain/);
+    expect(css()).toMatch(/\.mobile-viewer\.has-info \.mobile-viewer__stage \{[^}]*transform: scale\(calc/);
+    expect(css()).not.toMatch(/info-sheet-close/);
+    expect(css()).not.toMatch(/@keyframes info-(photo|cards)-in/);
+  });
+
+  it("has no close button; the photo shrinks (is-info-open) and Info again, a tap on the photo, or a swipe down closes", async () => {
+    const items = [makeItem("a1")];
+    mockDetail({ a1: makeDetail("a1") });
+    render(<MobileViewer libraryId={1} items={items} index={0} onIndexChange={() => {}} onClose={() => {}} />);
+    const root = screen.getByTestId("mobile-viewer");
+    const stage = screen.getByTestId("mobile-viewer-stage");
+    fireEvent.click(screen.getByLabelText("Info"));
+    await screen.findByTestId("viewer-info-sheet");
+    expect(root).toHaveClass("is-info-open");
+    expect(screen.queryByLabelText("Close info")).toBeNull();
+    // The cards come after the photo in the same container.
+    expect(stage.compareDocumentPosition(screen.getByTestId("viewer-info-sheet")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText("Info"));
+    expect(screen.queryByTestId("viewer-info-sheet")).toBeNull();
+    expect(root).not.toHaveClass("is-info-open");
+    expect(root).not.toHaveClass("has-info");
+
+    fireEvent.click(screen.getByLabelText("Info"));
+    await screen.findByTestId("viewer-info-sheet");
+    fireEvent.touchStart(stage, { touches: [{ clientX: 200, clientY: 100 }] });
+    fireEvent.touchEnd(stage, { touches: [], changedTouches: [{ clientX: 200, clientY: 100 }] });
+    expect(screen.queryByTestId("viewer-info-sheet")).toBeNull();
+
+    fireEvent.click(screen.getByLabelText("Info"));
+    await screen.findByTestId("viewer-info-sheet");
+    drag(stage, [200, 100], [200, 400], 500);
+    expect(screen.queryByTestId("viewer-info-sheet")).toBeNull();
+    // Swipe down closed Info only; the viewer is still there.
+    expect(screen.getByTestId("mobile-viewer")).toBeInTheDocument();
   });
 });
 
@@ -1138,5 +1184,71 @@ describe("MobileViewer chrome (#211, #111, #131)", () => {
     // The very first commit may precede the first mount of the title; after
     // that, never empty.
     expect(seen.slice(1).filter((text) => text.trim() === "")).toEqual([]);
+  });
+});
+
+describe("MobileViewer Info sheet drag (#548a)", () => {
+  const items = [makeItem("a1")];
+  const setup = () => {
+    mockDetail({ a1: makeDetail("a1") });
+    render(<MobileViewer libraryId={1} items={items} index={0} onIndexChange={() => {}} onClose={() => {}} />);
+    return { root: screen.getByTestId("mobile-viewer"), stage: screen.getByTestId("mobile-viewer-stage") };
+  };
+
+  it("follows the finger: --info-p tracks the swipe up before release", () => {
+    const { root, stage } = setup();
+    fireEvent.touchStart(stage, { touches: [{ clientX: 200, clientY: 700 }] });
+    fireEvent.touchMove(stage, { touches: [{ clientX: 200, clientY: 600 }] });
+    const p1 = Number(root.style.getPropertyValue("--info-p"));
+    fireEvent.touchMove(stage, { touches: [{ clientX: 200, clientY: 500 }] });
+    const p2 = Number(root.style.getPropertyValue("--info-p"));
+    expect(p1).toBeGreaterThan(0);
+    expect(p2).toBeGreaterThan(p1);
+    expect(root).toHaveAttribute("data-info-motion", "drag");
+    expect(screen.getByTestId("viewer-info-sheet")).toBeInTheDocument();
+  });
+
+  it("a short slow swipe up springs back closed; a flick opens", async () => {
+    stubMatchMedia(false);
+    const { root, stage } = setup();
+    drag(stage, [200, 600], [200, 560], 800);
+    await waitFor(() => expect(screen.queryByTestId("viewer-info-sheet")).toBeNull());
+    expect(root.style.getPropertyValue("--info-p")).toBe("0");
+    drag(stage, [200, 600], [200, 560], 40);
+    await screen.findByTestId("viewer-info-sheet");
+    expect(root.style.getPropertyValue("--info-p")).toBe("1");
+    vi.unstubAllGlobals();
+  });
+
+  it("closing animates: the sheet stays mounted while it slides down, then unmounts", async () => {
+    stubMatchMedia(false);
+    setup();
+    fireEvent.click(screen.getByLabelText("Info"));
+    await screen.findByTestId("viewer-info-sheet");
+    await waitFor(() => expect(screen.getByTestId("mobile-viewer").style.getPropertyValue("--info-p")).toBe("1"));
+    fireEvent.click(screen.getByLabelText("Info"));
+    const root = screen.getByTestId("mobile-viewer");
+    expect(screen.getByTestId("viewer-info-sheet")).toBeInTheDocument();
+    expect(root).toHaveAttribute("data-info-motion", "settle");
+    expect(root.style.getPropertyValue("--info-p")).toBe("0");
+    await waitFor(() => expect(screen.queryByTestId("viewer-info-sheet")).toBeNull());
+    vi.unstubAllGlobals();
+  });
+
+  it("a pull down on the cards at scrollTop 0 drags the sheet; scrolled cards just scroll", async () => {
+    const { root } = setup();
+    fireEvent.click(screen.getByLabelText("Info"));
+    const sheet = await screen.findByTestId("viewer-info-sheet");
+    await waitFor(() => expect(root.style.getPropertyValue("--info-p")).toBe("1"));
+    sheet.scrollTop = 40;
+    fireEvent.touchStart(sheet, { touches: [{ clientX: 200, clientY: 400 }] });
+    fireEvent.touchMove(sheet, { touches: [{ clientX: 200, clientY: 500 }] });
+    expect(root.style.getPropertyValue("--info-p")).toBe("1");
+    fireEvent.touchEnd(sheet, { touches: [] });
+    sheet.scrollTop = 0;
+    fireEvent.touchStart(sheet, { touches: [{ clientX: 200, clientY: 400 }] });
+    fireEvent.touchMove(sheet, { touches: [{ clientX: 200, clientY: 500 }] });
+    expect(Number(root.style.getPropertyValue("--info-p"))).toBeLessThan(1);
+    expect(root).toHaveAttribute("data-info-motion", "drag");
   });
 });
