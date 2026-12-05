@@ -189,7 +189,7 @@ describe("MacAccountMenu Photo Format (#507, #512)", () => {
     expect(screen.getByText("Original: The photo as you see it in Photos, in its own format.")).toBeInTheDocument();
     expect(screen.getByText("Most Compatible: Always JPEG.")).toBeInTheDocument();
     expect(
-      screen.getByText("Used when you download or share. Edits are included. On Mac, Download › Unmodified Original gets the photo without edits."),
+      screen.getByText("Used when you download or share. Edits are included. To get the photo without edits, choose Download Unmodified Original."),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Most Compatible" }));
     expect(localStorage.getItem("photos-viewer:transfer-format")).toBe("automatic");

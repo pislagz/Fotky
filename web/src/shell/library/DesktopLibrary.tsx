@@ -41,9 +41,11 @@ import { useLibrarySummary } from "./useLibrarySummary";
 import { useDeepLinkOpen } from "./useDeepLinkOpen";
 import { useLibraryAssets } from "./useLibraryAssets";
 import { useLandOnPeriod, useOldestFirstScroll, useViewerIndex } from "./useOldestFirstScroll";
-import { InfoRows } from "../viewer/InfoRows";
+import { InfoCards } from "../viewer/InfoCards";
+import { InfoRows, OriginalMissingNote } from "../viewer/InfoRows";
 import { useAssetDetailState, useSelectionSummary } from "../viewer/useAssetDetail";
-import { buildInfoRows, buildSelectionRows } from "../viewer/viewerInfo";
+import { escapeStep } from "../viewer/viewerKeys";
+import { buildSelectionRows } from "../viewer/viewerInfo";
 import FadeImage from "./FadeImage";
 import { useSlidingPill } from "./useSlidingPill";
 import { isTypingTarget, shortcutAction } from "../shortcuts";
@@ -988,18 +990,22 @@ export default function DesktopLibrary({
     setViewerIndex(null);
   }, [filterKey]);
 
-  // Esc clears the selection only when nothing layered on top (Viewer, modal,
-  // menus) is open -- those own the first Esc.
+  // Esc peels one layer: the open Info pane first, then the selection. Only
+  // when nothing layered on top (Viewer, modal, menus) is open -- those own
+  // the first Esc.
   const hasSelection = selected.size > 0;
   const overlayOpen = viewerIndex !== null || contextMenu !== null || exportFlow.state.phase !== "idle";
   useEffect(() => {
-    if (!hasSelection || overlayOpen) return;
+    if ((!hasSelection && !infoOpen) || overlayOpen) return;
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setSelected(new Set());
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const step = escapeStep({ infoOpen, viewerOpen: false, hasSelection });
+      if (step === "close-info") setInfoOpen(false);
+      else if (step === "clear-selection") setSelected(new Set());
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [hasSelection, overlayOpen]);
+  }, [hasSelection, infoOpen, overlayOpen]);
 
   // #217 Cmd/Ctrl shortcuts, on the window so they work wherever focus sits
   // (after a click on empty space, or on a toolbar button) but never while
@@ -1309,7 +1315,10 @@ export default function DesktopLibrary({
               <p className="desktop-library__info-empty">{selectionFailed ? "Couldn't load info." : "Loading…"}</p>
             )
           ) : infoDetail ? (
-            <InfoRows rows={buildInfoRows(infoDetail, { includeFile: true })} className="desktop-library__info-rows" />
+            <>
+              <OriginalMissingNote available={infoDetail.original_available} className="viewer-info-note desktop-library__info-note" />
+              <InfoCards detail={infoDetail} />
+            </>
           ) : (
             <p className="desktop-library__info-empty">{!focusedId ? "No Selection" : infoFailed ? "Couldn't load info." : "Loading…"}</p>
           )}

@@ -59,7 +59,9 @@ export const TRANSFER_FORMAT_OPTIONS: { value: TransferFormat; label: string; de
 ];
 
 export const PHOTO_FORMAT_LABEL = "Photo Format";
-// Only Mac has Download > Unmodified Original, so only its footer says so.
+// The desktop footer points to Download > Unmodified Original, the phone one to
+// the viewer's ••• menu; both exist only for edited items (#535, #578).
 export const PHOTO_FORMAT_FOOTER_MAC =
-  "Used when you download or share. Edits are included. On Mac, Download › Unmodified Original gets the photo without edits.";
-export const PHOTO_FORMAT_FOOTER_IPHONE = "Used when you download or share. Edits are included.";
+  "Used when you download or share. Edits are included. To get the photo without edits, choose Download Unmodified Original.";
+export const PHOTO_FORMAT_FOOTER_IPHONE =
+  "Used when you share. Edits are included. To get the photo without edits, open ••• > Download Unmodified Original.";

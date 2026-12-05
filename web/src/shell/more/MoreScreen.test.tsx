@@ -22,10 +22,8 @@ describe("More > Photo Format (#507, #512)", () => {
     expect(screen.getByRole("radio", { name: "Most Compatible" })).toHaveAttribute("aria-checked", "false");
     expect(screen.getByText("The photo as you see it in Photos, in its own format.")).toBeInTheDocument();
     expect(screen.getByText("Always JPEG.")).toBeInTheDocument();
-    const footer = "Used when you download or share. Edits are included.";
+    const footer = "Used when you share. Edits are included. To get the photo without edits, open ••• > Download Unmodified Original.";
     expect(screen.getByText(footer)).toBeInTheDocument();
-    expect(screen.queryByText(/Unmodified Original/)).toBeNull();
-    expect(screen.queryByText(/always included/i)).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "Most Compatible" }));
     expect(localStorage.getItem("photos-viewer:transfer-format")).toBe("automatic");
     expect(screen.getByRole("radio", { name: "Most Compatible" })).toHaveAttribute("aria-checked", "true");

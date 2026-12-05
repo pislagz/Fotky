@@ -709,6 +709,13 @@ class AssetDetailResponse(BaseModel):
     place_offline: str | None = None
     camera_make: str | None
     camera_model: str | None
+    lens_model: str | None = None
+    focal_length: float | None = None
+    aperture: float | None = None
+    # Exposure time in seconds.
+    shutter_speed: float | None = None
+    iso: int | None = None
+    exposure_bias: float | None = None
     has_edited: bool
     # False on an Optimize Mac Storage copy: only a smaller derivative is on
     # disk, so a download is not the original (set at index time).
@@ -821,6 +828,12 @@ def asset_detail(
         place_offline=asset["place_offline"],
         camera_make=asset["camera_make"],
         camera_model=asset["camera_model"],
+        lens_model=asset["lens_model"],
+        focal_length=asset["focal_length"],
+        aperture=asset["aperture"],
+        shutter_speed=asset["shutter_speed"],
+        iso=asset["iso"],
+        exposure_bias=asset["exposure_bias"],
         has_edited=asset["path_edited"] is not None,
         original_available=not asset["original_missing"],
         original_outside_library=_original_not_available(

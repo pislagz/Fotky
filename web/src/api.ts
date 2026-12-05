@@ -423,6 +423,13 @@ export interface AssetDetailResponse {
   place_offline?: string | null;
   camera_make: string | null;
   camera_model: string | null;
+  // #548: EXIF strip. Exposure time is in seconds. Absent on older servers.
+  lens_model?: string | null;
+  focal_length?: number | null;
+  aperture?: number | null;
+  shutter_speed?: number | null;
+  iso?: number | null;
+  exposure_bias?: number | null;
   has_edited: boolean;
   // False when only a smaller derivative is on disk (Optimize Mac Storage).
   original_available?: boolean;

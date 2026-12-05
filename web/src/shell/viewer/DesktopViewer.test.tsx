@@ -106,6 +106,33 @@ describe("DesktopViewer", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("Esc closes the open Info pane first, the photo only on the next Esc (#548c)", async () => {
+    const items = [makeItem("a1")];
+    mockDetail({ a1: makeDetail("a1") });
+    const onClose = vi.fn();
+    render(<DesktopViewer libraryId={1} items={items} index={0} onIndexChange={() => {}} onClose={onClose} />);
+    fireEvent.click(screen.getByLabelText("Info"));
+    expect(screen.getByTestId("viewer-info-panel")).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByTestId("viewer-info-panel")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("the Info pane sits under the top bar, inside the content row (#548c)", () => {
+    const items = [makeItem("a1")];
+    mockDetail({ a1: makeDetail("a1") });
+    render(<DesktopViewer libraryId={1} items={items} index={0} onIndexChange={() => {}} onClose={() => {}} />);
+    fireEvent.click(screen.getByLabelText("Info"));
+    const root = screen.getByTestId("desktop-viewer");
+    const bar = root.querySelector(".desktop-viewer__topbar")!;
+    expect(bar.parentElement).toBe(root);
+    expect(screen.getByTestId("viewer-info-panel").parentElement).toHaveClass("desktop-viewer__content");
+  });
+
   it("closes on the toolbar back button", () => {
     const items = [makeItem("a1")];
     mockDetail({ a1: makeDetail("a1") });
