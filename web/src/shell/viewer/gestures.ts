@@ -23,7 +23,9 @@ export const DISMISS_DISTANCE_PX = 100;
 export const DISMISS_VELOCITY = 0.6; // px/ms
 export const DISMISS_FADE_PX = 300; // background reaches 0 here
 export const DISMISS_MIN_SCALE = 0.8;
-export const INFO_SWIPE_UP_PX = 100;
+export const INFO_SETTLE_MS = 300;
+// Info sheet release: a fast flick wins, otherwise the nearer detent.
+export const INFO_FLICK_VELOCITY = 0.4; // px/ms
 export const ZOOM_MIN = 1;
 export const ZOOM_MAX = 6;
 export const DOUBLE_TAP_ZOOM = 2.5;
@@ -96,6 +98,13 @@ export interface DismissLook {
 export function dismissLook(dy: number): DismissLook {
   const progress = clamp(dy / DISMISS_FADE_PX, 0, 1);
   return { scale: 1 - (1 - DISMISS_MIN_SCALE) * progress, background: 1 - progress };
+}
+
+// `upwardVelocity` is px/ms, positive when the finger moves up.
+export function infoSettles(progress: number, upwardVelocity: number): boolean {
+  if (upwardVelocity > INFO_FLICK_VELOCITY) return true;
+  if (upwardVelocity < -INFO_FLICK_VELOCITY) return false;
+  return progress >= 0.4;
 }
 
 export function shouldDismiss(dy: number, velocity: number): boolean {

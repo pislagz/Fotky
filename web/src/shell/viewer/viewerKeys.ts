@@ -37,3 +37,14 @@ export function viewerKeyAction(event: KeyLike, fullscreenElement: Element | nul
   }
   return null;
 }
+
+export type EscapeStep = "close-info" | "close-viewer" | "clear-selection" | null;
+
+// #548c: desktop Esc peels one layer per press. An open Info pane goes first;
+// then the photo view closes, or in the grid the selection clears. With the
+// pane never opened, Esc closes the photo view as before.
+export function escapeStep(state: { infoOpen: boolean; viewerOpen: boolean; hasSelection: boolean }): EscapeStep {
+  if (state.infoOpen) return "close-info";
+  if (state.viewerOpen) return "close-viewer";
+  return state.hasSelection ? "clear-selection" : null;
+}

@@ -187,13 +187,24 @@ describe("MobileShell Library tab re-tap (#146)", () => {
   }
 
   async function drillToOlderMonth() {
-    fireEvent.click(await screen.findByRole("tab", { name: "Months" }));
-    // Months (Day cards) -> Days -> the newest day opens All Photos at that day.
-    fireEvent.click(await screen.findByText(/Jan 20, 2022/));
+    fireEvent.click(await screen.findByRole("tab", { name: "Days" }));
+    // Days -> the newest day opens All Photos at that day.
     fireEvent.click(await screen.findByText(/Jan 20, 2022/));
     // All Photos is oldest first (#224): it scrolls to that day, away from the newest end.
     const scrollEl = await screen.findByTestId("library-scroll");
     await waitFor(() => expect(scrollEl.scrollTop).not.toBe(scrollEl.scrollHeight));
+    // Not yet landed: older pages arrive and the landing scroll follows, so the
+    // offset passes through other values first (#592). Wait until it holds still.
+    let last = scrollEl.scrollTop;
+    let since = Date.now();
+    await waitFor(() => {
+      if (scrollEl.scrollTop !== last) {
+        last = scrollEl.scrollTop;
+        since = Date.now();
+      }
+      expect(Date.now() - since).toBeGreaterThanOrEqual(300);
+    });
+    expect(scrollEl.scrollTop).not.toBe(scrollEl.scrollHeight);
     expect(getThumb("jan22-0")).toBeInTheDocument();
     return scrollEl;
   }

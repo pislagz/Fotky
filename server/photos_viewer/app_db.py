@@ -581,7 +581,19 @@ _MIGRATIONS: list[list[str]] = [
     [
         "UPDATE libraries SET reindex_needed = 1 WHERE last_indexed_signature IS NOT NULL",
     ],
-    # 33 (#553): a user's default ("main") library. NULL = none chosen; the
+    # 33 (#548): EXIF strip for the Info sheet, from `photo.exif_info`.
+    # `shutter_speed` is the exposure time in seconds (Photos stores an APEX
+    # value; the indexer converts it). Only a fresh walk can fill them.
+    [
+        "ALTER TABLE assets ADD COLUMN lens_model TEXT",
+        "ALTER TABLE assets ADD COLUMN focal_length REAL",
+        "ALTER TABLE assets ADD COLUMN aperture REAL",
+        "ALTER TABLE assets ADD COLUMN shutter_speed REAL",
+        "ALTER TABLE assets ADD COLUMN iso INTEGER",
+        "ALTER TABLE assets ADD COLUMN exposure_bias REAL",
+        "UPDATE libraries SET reindex_needed = 1 WHERE last_indexed_signature IS NOT NULL",
+    ],
+    # 34 (#553): a user's default ("main") library. NULL = none chosen; the
     # effective default (`effective_default_library_id`) then falls back to
     # the user's first remaining library, so unsharing or deleting the chosen
     # one needs no cleanup. Users with exactly one library get it stored.

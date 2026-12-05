@@ -232,8 +232,20 @@ def test_migration_19_flags_indexed_libraries_for_reindex(tmp_path):
         conn.execute("ALTER TABLE assets DROP COLUMN place_offline")  # D41
         conn.execute("ALTER TABLE users DROP COLUMN avatar_version")  # 26 (#256)
         conn.execute("ALTER TABLE users DROP COLUMN show_on_profiles")  # 31 (#519)
-        conn.execute("ALTER TABLE users DROP COLUMN default_library_id")  # 33 (#553)
+        conn.execute("ALTER TABLE users DROP COLUMN default_library_id")  # 34 (#553)
         conn.execute("ALTER TABLE assets DROP COLUMN is_syndicated")  # migration 27
+        conn.execute("ALTER TABLE assets DROP COLUMN lens_model")  # migration 33 (#548)
+        conn.execute(
+            "ALTER TABLE assets DROP COLUMN focal_length"
+        )  # migration 33 (#548)
+        conn.execute("ALTER TABLE assets DROP COLUMN aperture")  # migration 33 (#548)
+        conn.execute(
+            "ALTER TABLE assets DROP COLUMN shutter_speed"
+        )  # migration 33 (#548)
+        conn.execute("ALTER TABLE assets DROP COLUMN iso")  # migration 33 (#548)
+        conn.execute(
+            "ALTER TABLE assets DROP COLUMN exposure_bias"
+        )  # migration 33 (#548)
         for column in (  # migration 28 (#461)
             "indexed_identity",
             "in_place_since",
@@ -406,8 +418,19 @@ def test_a_reindex_drops_a_person_photos_no_longer_shows(tmp_path):
 def test_migration_32_flags_indexed_libraries_for_reindex(tmp_path):
     conn = app_db.connect(tmp_path / "data")
     try:
+        for column in (
+            "lens_model",
+            "focal_length",
+            "aperture",
+            "shutter_speed",
+            "iso",
+            "exposure_bias",
+        ):
+            conn.execute(
+                f"ALTER TABLE assets DROP COLUMN {column}"
+            )  # migration 33 (#548)
         conn.execute("PRAGMA user_version = 32")
-        conn.execute("ALTER TABLE users DROP COLUMN default_library_id")  # 33 (#553)
+        conn.execute("ALTER TABLE users DROP COLUMN default_library_id")  # 34 (#553)
         conn.execute(
             "INSERT INTO libraries (display_name, path, last_indexed_signature) VALUES ('A', 'a', 'sig')"
         )
@@ -421,6 +444,8 @@ def test_migration_32_flags_indexed_libraries_for_reindex(tmp_path):
             for r in conn.execute("SELECT * FROM libraries")
         }
         assert flags == {"A": 1, "B": 0}
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 34
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == len(
+            app_db._MIGRATIONS
+        )
     finally:
         conn.close()

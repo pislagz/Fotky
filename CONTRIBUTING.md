@@ -10,7 +10,7 @@ Thanks for taking a look. This is a personal and family project, so it moves at 
 
 These are not up for negotiation, and a PR that breaks one will not be merged:
 
-- **Read-only.** The app never writes into, migrates, repairs or opens-for-write a `.photoslibrary`. See "Read-only rules" in the README and `docs/SPEC.md`.
+- **Read-only.** The app never writes into, migrates, repairs or opens-for-write a `.photoslibrary`. See "Read-only rules" in [docs/INSTALL.md](docs/INSTALL.md) and `docs/SPEC.md`.
 - **Offline.** The server makes no outbound connections. The only external connection allowed is the browser loading OpenStreetMap tiles. No CDNs, fonts, analytics, update checks or telemetry. See `docs/SPEC.md`.
 - **No real photos.** Never put a real photo, a real library, a `Photos.sqlite`, `app.db` or a filled-in `.env` in an issue, a PR, a screenshot or a test. Tests and demos use the synthetic fixture.
 
