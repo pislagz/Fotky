@@ -80,11 +80,12 @@ for (const [name, patch] of [
       await expect(page.getByTestId("info-card-date")).toBeVisible();
       // #548b: no close button and no drawer; the photo is shown above the cards.
       await expect(page.getByLabel("Close info")).toHaveCount(0);
-      const stage = (await page.getByTestId("mobile-viewer-stage").boundingBox())!;
+      const sheet = (await page.getByTestId("viewer-info-sheet").boundingBox())!;
       const cards = (await page.getByTestId("info-card-date").boundingBox())!;
-      // The stage is scaled by transform, so its box is the photo's resting box.
-      expect(stage.height).toBeLessThan(page.viewportSize()!.height * 0.5);
-      expect(cards.y).toBeGreaterThanOrEqual(stage.y + stage.height - 1);
+      // #594: the photo is enlarged to cover the area above the sheet (see
+      // info594.e2e.ts); the sheet takes the lower part and the cards sit in it.
+      expect(sheet.y).toBeLessThan(page.viewportSize()!.height * 0.5);
+      expect(cards.y).toBeGreaterThanOrEqual(sheet.y - 1);
     } else {
       await page.locator('[data-testid="library-cell"]').nth(2).dblclick();
       await expect(page.getByTestId("desktop-viewer")).toBeVisible();
