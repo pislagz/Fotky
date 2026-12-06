@@ -100,3 +100,59 @@ def test_requires_login(env):
     c = make()
     assert c.get("/api/me/devices").status_code == 401
     assert c.put("/api/me/devices/x/name", json={"name": "a"}).status_code in (401, 403)
+
+
+def _second_user(make, conn):
+    conn.execute(
+        "INSERT INTO users (username, password_hash, role) VALUES ('b', ?, 'user')",
+        (session_auth.hash_password(PASSWORD),),
+    )
+    conn.commit()
+    other = _login(make(), "b")
+    admin = _login(make())
+    [theirs] = [
+        s for s in admin.get("/api/admin/sessions").json() if s["username"] == "b"
+    ]
+    return admin, other, theirs
+
+
+def test_admin_renames_another_users_device(env):
+    make, conn = env
+    admin, other, theirs = _second_user(make, conn)
+    r = admin.put(
+        f"/api/admin/sessions/{theirs['id']}/name", json={"name": " Anna's iPad "}
+    )
+    assert r.status_code == 200
+    assert r.json()["device_name"] == "Anna's iPad" and r.json()["username"] == "b"
+    assert other.get("/api/me/devices").json()[0]["device_name"] == "Anna's iPad"
+    row = conn.execute(
+        "SELECT actor, user_id FROM audit_log WHERE action = 'rename_device'"
+    ).fetchone()
+    assert row["actor"] == "admin" and row["user_id"] is not None
+    # Empty name goes back to the automatic one.
+    r = admin.put(f"/api/admin/sessions/{theirs['id']}/name", json={"name": ""})
+    assert r.status_code == 200 and r.json()["device_name"] is None
+
+
+def test_admin_rename_rejects_too_long(env):
+    make, conn = env
+    admin, _, theirs = _second_user(make, conn)
+    r = admin.put(f"/api/admin/sessions/{theirs['id']}/name", json={"name": "x" * 61})
+    assert r.status_code == 422
+
+
+def test_admin_rename_unknown_is_404(env):
+    make, _ = env
+    admin = _login(make())
+    assert (
+        admin.put("/api/admin/sessions/nope/name", json={"name": "a"}).status_code
+        == 404
+    )
+
+
+def test_non_admin_cannot_use_admin_rename(env):
+    make, conn = env
+    _admin, other, _ = _second_user(make, conn)
+    mine = other.get("/api/me/devices").json()[0]
+    r = other.put(f"/api/admin/sessions/{mine['id']}/name", json={"name": "a"})
+    assert r.status_code == 403

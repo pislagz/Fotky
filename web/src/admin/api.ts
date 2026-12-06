@@ -287,6 +287,10 @@ export function listSessions(): Promise<SessionResponse[]> {
   return request<SessionResponse[]>("/api/admin/sessions");
 }
 
+export function renameSession(id: string, name: string): Promise<SessionResponse> {
+  return mutate<SessionResponse>("PUT", `/api/admin/sessions/${encodeURIComponent(id)}/name`, { name });
+}
+
 export function revokeSession(id: string): Promise<void> {
   return mutate<void>("DELETE", `/api/admin/sessions/${encodeURIComponent(id)}`);
 }

@@ -32,6 +32,23 @@ class RenameRequest(BaseModel):
     name: str | None = Field(default=None, max_length=200)
 
 
+def set_device_name(
+    db: sqlite3.Connection, session_row_id: int, raw: str | None
+) -> str | None:
+    """Trim, validate and store a custom name; empty clears it. Returns what was stored."""
+    name = (raw or "").strip()
+    if len(name) > NAME_MAX:
+        raise HTTPException(
+            status_code=422, detail=f"Use {NAME_MAX} characters or fewer."
+        )
+    db.execute(
+        "UPDATE sessions SET device_name = ? WHERE id = ?",
+        (name or None, session_row_id),
+    )
+    db.commit()
+    return name or None
+
+
 @router.get("/api/me/devices", response_model=list[DeviceResponse])
 def list_devices(
     session: sqlite3.Row = Depends(session_auth.require_session),
@@ -73,19 +90,11 @@ def rename_device(
     ).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="not found")
-    name = (payload.name or "").strip()
-    if len(name) > NAME_MAX:
-        raise HTTPException(
-            status_code=422, detail=f"Use {NAME_MAX} characters or fewer."
-        )
-    db.execute(
-        "UPDATE sessions SET device_name = ? WHERE id = ?", (name or None, row["id"])
-    )
-    db.commit()
+    name = set_device_name(db, row["id"], payload.name)
     return DeviceResponse(
         id=row["public_id"],
         device=row["device"],
-        device_name=name or None,
+        device_name=name,
         created_at=row["created_at"],
         last_seen_at=row["last_seen_at"],
         is_current=row["id"] == session["id"],

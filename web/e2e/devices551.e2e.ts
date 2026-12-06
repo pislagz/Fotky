@@ -48,5 +48,16 @@ for (const scheme of ["light", "dark"] as const) {
     await page.getByRole("navigation", { name: "Admin sections" }).getByRole("button", { name: "Devices" }).click();
     await expect(page.getByText(NEW_NAME).first()).toBeVisible();
     await page.screenshot({ path: `${tag}-admin.png`, fullPage: true });
+
+    // An admin renames a device from Admin > Devices.
+    const adminName = `${NEW_NAME} (admin)`;
+    await page.getByRole("button", { name: /^Rename .* for demo-admin$/ }).first().click();
+    const sheet = page.getByRole("dialog", { name: /^Rename/ });
+    await sheet.getByLabel("Device name").fill(adminName);
+    await page.screenshot({ path: `${tag}-admin-rename.png` });
+    await sheet.getByLabel("Device name").press("Enter");
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByText(adminName).first()).toBeVisible();
+    await page.screenshot({ path: `${tag}-admin-renamed.png`, fullPage: true });
   });
 }

@@ -799,6 +799,13 @@ body:has(.admin-app, .admin-auth) {
   text-align: right;
 }
 
+.admin-row-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
 .admin-row__control {
   display: inline-flex;
   flex: 0 1 auto;
