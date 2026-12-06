@@ -13,6 +13,7 @@ import {
 import { describeError, switchLabel, useAccessToggle } from "../sharing";
 import { Footer, GroupedList, Row } from "../ui/GroupedList";
 import SavedStatus, { useSaveStatus } from "../ui/SavedStatus";
+import PlainSelect from "../ui/PlainSelect";
 import SkeletonRow from "../ui/SkeletonRow";
 import Switch from "../ui/Switch";
 import { formatWhen } from "../ui/format";
@@ -285,6 +286,49 @@ function ShowOnProfilesRow({ user, onChanged }: { user: UserResponse; onChanged:
   );
 }
 
+// #553: the library the app opens for this person. Only libraries they can
+// see are offered; with just one it is automatic.
+function DefaultLibraryRow({
+  user,
+  libraries,
+  onChanged,
+}: {
+  user: UserResponse;
+  libraries: { id: number; display_name: string }[];
+  onChanged: () => void;
+}) {
+  const { state, error, run } = useSaveStatus();
+  if (libraries.length === 0) return null;
+  if (libraries.length === 1) {
+    return <Row label="Default library" value={libraries[0].display_name} detail="Their only library, so it opens automatically." />;
+  }
+  return (
+    <Row
+      label="Default library"
+      detail="Opens when they start the app or come back after a while."
+      control={
+        <>
+          <PlainSelect
+            aria-label={`Default library for ${user.username}`}
+            value={user.default_library_id ?? libraries[0].id}
+            onChange={async (event) => {
+              const id = Number(event.target.value);
+              if (await run(() => updateUser(user.username, { default_library_id: id }))) onChanged();
+            }}
+          >
+            {libraries.map((library) => (
+              <option key={library.id} value={library.id}>
+                {library.display_name}
+              </option>
+            ))}
+          </PlainSelect>
+          <SavedStatus state={state} message={error} />
+        </>
+      }
+    />
+  );
+}
+
 function DetailView({
   matrix,
   user,
@@ -350,6 +394,16 @@ function DetailView({
           })
         )}
       </GroupedList>
+
+      {assigned.length > 0 && (
+        <GroupedList>
+          <DefaultLibraryRow
+            user={user}
+            libraries={matrix.libraries.filter((library) => assigned.includes(library.id))}
+            onChanged={onChanged}
+          />
+        </GroupedList>
+      )}
 
       <GroupedList>
         <Row
