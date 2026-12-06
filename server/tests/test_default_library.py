@@ -32,7 +32,12 @@ def test_migration_stores_default_only_for_single_library_users(tmp_path):
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     real = app_db._MIGRATIONS
-    app_db._MIGRATIONS = real[:-1]
+    # Stop just before the default-library migration (#553), wherever later
+    # migrations (#555 etc.) put it in the list.
+    cut = next(
+        i for i, m in enumerate(real) if "ADD COLUMN default_library_id" in str(m)
+    )
+    app_db._MIGRATIONS = real[:cut]
     try:
         app_db.migrate(conn)
     finally:
