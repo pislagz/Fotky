@@ -623,6 +623,7 @@ export default function MobileLibrary({
         // always on: Days has the white Select over a bright hero photo too (#176).
         <MobileGridHeader
           nav={nav}
+          viewerOpen={openIndex !== null}
           scrim={view === "all" ? titleScrimProgress(scrollOffset) : 1}
           showSelect={!isTileView}
           actions={
@@ -847,6 +848,7 @@ export default function MobileLibrary({
         // Laid out like Photos' select toolbar (#259): Share at the left, the
         // count in the middle, the action at the right, 44pt targets.
         <div ref={selectBarRef} className="mobile-library__select-bar" data-testid="select-bar">
+          <div className="mobile-library__select-bar-bg" aria-hidden="true" />
           <div className="mobile-library__select-row">
             <button
               type="button"
