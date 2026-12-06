@@ -5,6 +5,7 @@ import { Icon, type IconName } from "../icons";
 import TransferHud from "../export/TransferHud";
 import { downloadItem } from "../export/downloadItem";
 import { useExport } from "../export/useExport";
+import { useLibraryShared } from "./librarySharing";
 import { canCopyImage, copyAssetImage, copyAssetLink } from "./download";
 import { useViewerActions } from "./ViewerActionsContext";
 import { Filmstrip } from "./Filmstrip";
@@ -110,6 +111,7 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
   const { zoomOut } = useZoomTransition({ rootRef, stageRef, item });
   const { closing, dismiss } = useDismiss<ZoomFrame>(onCloseNow, zoomOut);
   const onClose = useCallback(() => dismiss(), [dismiss]);
+  const linkShared = useLibraryShared(libraryId);
   const { detail, failed: detailFailed } = useAssetDetailState(libraryId, item?.id ?? null);
   const lastTitle = useRef<ViewerTitle | null>(null);
   const [scrubbing, setScrubbing] = useState(false);
@@ -621,7 +623,9 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
   if (!item.is_video && canCopyImage()) {
     moreRows.push({ label: "Copy Photo", icon: "copy", run: () => void copyAssetImage(libraryId, item.id).catch(() => {}) });
   }
-  moreRows.push({ label: "Copy Link", icon: "link", run: () => void copyAssetLink(libraryId, item.id).catch(() => {}) });
+  if (linkShared) {
+    moreRows.push({ label: "Copy Link", icon: "link", run: () => void copyAssetLink(libraryId, item.id).catch(() => {}) });
+  }
   if (!detail?.original_outside_library) {
     moreRows.push({
       label: "Download",
