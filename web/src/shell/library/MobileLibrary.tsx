@@ -623,7 +623,6 @@ export default function MobileLibrary({
         // always on: Days has the white Select over a bright hero photo too (#176).
         <MobileGridHeader
           nav={nav}
-          viewerOpen={openIndex !== null}
           scrim={view === "all" ? titleScrimProgress(scrollOffset) : 1}
           showSelect={!isTileView}
           actions={

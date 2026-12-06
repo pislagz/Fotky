@@ -706,8 +706,8 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
       tabIndex={-1}
       style={rootStyle}>
       {moreOpen && (
-        // Covers the whole viewer, not just the topbar: the topbar's backdrop-filter
-        // makes it the containing block of any fixed child. Pointer events cover
+        // Covers the whole viewer, not just the topbar: a filtered or transformed topbar
+        // would be the containing block of any fixed child. Pointer events cover
         // mouse, touch and pen, and a sibling of the stage keeps the tap off it (#503).
         <div
           className="viewer-more__backdrop"

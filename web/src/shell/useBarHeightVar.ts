@@ -1,9 +1,8 @@
 import { type RefObject, useLayoutEffect } from "react";
 
-// #538: the blur and tint layers are siblings of the bar, not children, so they
+// #538: the fade and bar-material layers are siblings of the bar, not children, so they
 // cannot use `inset: 0` to match it. The bar's height goes on its parent as a CSS
-// variable the layers read. The parent is never a stacking context of its own
-// here, which keeps the layers' backdrop the real content behind the bar.
+// variable the layers read.
 export function useBarHeightVar(bar: RefObject<HTMLElement | null>, name: string) {
   useLayoutEffect(() => {
     const el = bar.current;

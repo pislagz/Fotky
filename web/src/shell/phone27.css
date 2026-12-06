@@ -151,11 +151,6 @@
     var(--shadow-glass);
 }
 
-.shell--mobile .mobile-library__select-button {
-  -webkit-backdrop-filter: var(--blur-glass);
-  backdrop-filter: var(--blur-glass);
-}
-
 /* Years / Months / Days / All Photos: a glass capsule with capsule
    segments, floating just above the tab bar. Subheadline (15) labels. */
 .shell--mobile .mobile-library__view-switch {
@@ -251,9 +246,7 @@
   margin: 0 0 var(--space-4);
   padding: 0 var(--space-16) 0 var(--space-10);
   border-radius: var(--radius-pill);
-  background: var(--glass-chrome);
-  -webkit-backdrop-filter: var(--blur-glass);
-  backdrop-filter: var(--blur-glass);
+  background: var(--glass-button);
   box-shadow:
     inset 0 0.5px 0 var(--glass-chrome-edge),
     var(--shadow-glass);
@@ -282,8 +275,6 @@
 .shell--mobile .mobile-viewer__topbar,
 .shell--mobile .mobile-viewer__bottombar {
   background: transparent;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
 }
 
 .shell--mobile .mobile-viewer__topbar {
@@ -293,9 +284,7 @@
 
 .shell--mobile .mobile-viewer__topbar .mobile-viewer__icon-button {
   border-radius: var(--radius-pill);
-  background: var(--glass-chrome);
-  -webkit-backdrop-filter: var(--blur-glass);
-  backdrop-filter: var(--blur-glass);
+  background: var(--glass-button);
   box-shadow:
     inset 0 0.5px 0 var(--glass-chrome-edge),
     var(--shadow-glass);
@@ -598,10 +587,8 @@
   html .admin-nav {
     padding-top: calc(var(--safe-top) + var(--space-10));
     /* #538: the strip is its own grid row (the page scrolls below it, never under it),
-       and it holds text and buttons, so it carries no backdrop-filter. */
+       and it holds text and buttons, so it carries no backdrop-filter (#538). */
     background: var(--color-bg-grouped);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
   }
 
   html .admin-main h1 {
@@ -639,10 +626,6 @@
   .shell--mobile .tab-bar__item:last-of-type,
   .shell--mobile .mobile-library__view-switch,
   .shell--mobile .mobile-library__select-bar-bg,
-  .shell--mobile .mobile-library__select-button,
-  .shell--mobile .mobile-library__back,
-  .shell--mobile .mobile-screen__back,
-  .shell--mobile .mobile-viewer__topbar .mobile-viewer__icon-button,
   .shell--mobile .mobile-viewer__bar-button {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;

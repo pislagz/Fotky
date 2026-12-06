@@ -299,14 +299,11 @@ html.has-app-height .shell--mobile {
   opacity: var(--title-scrim-alpha, calc(0.45 + 0.55 * var(--title-scrim, 1)));
 }
 
-/* #538 top material for the iPhone Library. TWO SIBLINGS of the header bar (in the
-   .mobile-library box, before the bar), neither an ancestor nor a child of any text:
-   .top-blur has the backdrop-filter + mask and nothing else (no opacity, no
-   background), .top-tint has the dark gradient + the scroll-linked opacity. They
-   cover the status bar, title, date and buttons and reach 28px below, fading out.
-   The bar is z-index 3, these are 2, the grid scroller is below. The bar height
-   comes from --grid-top-h (useBarHeightVar). */
-.top-blur,
+/* #538 top fade for the iPhone Library: a dark top-to-transparent gradient behind the
+   header, and nothing else. No backdrop-filter anywhere in the phone top area: WebKit
+   on a real iPhone rendered the header text diffused next to any blur layer. The tint
+   is a sibling of the bar (before it), reaches 28px below it and carries the
+   scroll-linked opacity. The bar height comes from --grid-top-h (useBarHeightVar). */
 .top-tint {
   position: absolute;
   top: 0;
@@ -317,14 +314,6 @@ html.has-app-height .shell--mobile {
   height: calc(var(--grid-top-h, 120px) + 28px);
 }
 
-.top-blur {
-  -webkit-backdrop-filter: var(--blur-medium);
-  backdrop-filter: var(--blur-medium);
-  -webkit-mask-image: linear-gradient(to bottom, var(--color-black) 0%, var(--color-black) 62%, transparent 100%);
-  mask-image: linear-gradient(to bottom, var(--color-black) 0%, var(--color-black) 62%, transparent 100%);
-}
-
-.mobile-library__top-blur,
 .mobile-library__top-tint {
   --title-scrim-alpha: calc(var(--title-scrim-floor) + (1 - var(--title-scrim-floor)) * var(--title-scrim, 1));
 }
@@ -394,7 +383,7 @@ html.has-app-height .shell--mobile {
   align-items: flex-start;
   gap: var(--space-2);
   color: var(--title-ink, var(--color-white));
-  text-shadow: 0 1px 3px
+  text-shadow: 0 1px 2px
     color-mix(in srgb, var(--scrim-header) calc(var(--title-scrim-alpha, var(--title-scrim, 1)) * 100%), transparent);
   pointer-events: none;
 }
@@ -425,8 +414,6 @@ html.has-app-height .shell--mobile {
   padding: 6px 16px;
   border-radius: var(--radius-pill);
   background: var(--material-pill);
-  -webkit-backdrop-filter: var(--blur-material);
-  backdrop-filter: var(--blur-material);
   color: var(--color-label-pill);
   font-size: var(--font-size-title);
   font-weight: var(--font-weight-bold);
@@ -439,7 +426,7 @@ html.has-app-height .shell--mobile {
   top: 6px;
 }
 
-/* Round and pill controls over photos: translucent plus blur, so they stay
+/* Round and pill controls over photos: a solid semi-opaque fill, no blur (#538), so they stay
    readable over white, black and mid-tone pictures. */
 .mobile-library__glass-button {
   flex: 0 0 auto;
@@ -453,8 +440,6 @@ html.has-app-height .shell--mobile {
   border: none;
   border-radius: var(--radius-pill);
   background: var(--glass-button);
-  -webkit-backdrop-filter: var(--blur-bar);
-  backdrop-filter: var(--blur-bar);
   color: var(--color-on-glass);
   cursor: default;
   transition: opacity var(--dur-press) var(--ease-press);
@@ -2831,8 +2816,6 @@ html.has-app-height .shell--mobile {
   border: none;
   border-radius: 50%;
   background: var(--glass-button);
-  -webkit-backdrop-filter: var(--blur-bar);
-  backdrop-filter: var(--blur-bar);
   color: var(--color-on-glass);
   box-shadow: var(--shadow-segment);
   cursor: default;
@@ -3395,14 +3378,6 @@ html.has-app-height .shell--mobile {
   transform: translateY(calc(var(--info-p) * var(--info-photo-ty, 0px)))
     scale(calc(1 + var(--info-p) * (var(--info-photo-scale, 1) - 1)));
   will-change: transform;
-}
-
-/* #594: no blur layer over the photo while Info is mounted. */
-.mobile-viewer.has-info .mobile-viewer__topbar,
-.mobile-viewer.has-info .mobile-viewer__topbar *,
-.shell--mobile .mobile-viewer.has-info .mobile-viewer__topbar .mobile-viewer__icon-button {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
 }
 
 .mobile-viewer.has-info .mobile-viewer__topbar,

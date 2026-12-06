@@ -10,7 +10,6 @@ export type MobileGridNav = { title: string; backLabel: string; onBack: () => vo
 // account button the shell floats beside it) sit at the same spot everywhere.
 export default function MobileGridHeader({
   nav,
-  viewerOpen = false,
   scrim = 1,
   children,
   showSelect,
@@ -19,8 +18,6 @@ export default function MobileGridHeader({
   onToggleSelect,
 }: {
   nav?: MobileGridNav;
-  // The photo viewer covers the grid: drop the blur layer so none exists on viewer/Info (#538).
-  viewerOpen?: boolean;
   // 0..1 strength of the #261 title scrim (Library only).
   scrim?: number;
   // The Library's date title block; unused when `nav` is given.
@@ -43,9 +40,8 @@ export default function MobileGridHeader({
   const scrimStyle = { "--title-scrim": scrim } as CSSProperties;
   return (
     <>
-      {/* #538: blur and tint are siblings BEFORE the bar, never its ancestors or children:
-          WebKit blurs text that shares a stacking context with a backdrop-filter layer. */}
-      {!nav && !viewerOpen && <div className="top-blur mobile-library__top-blur" style={scrimStyle} data-testid="top-blur" aria-hidden />}
+      {/* #538: the dark fade is a sibling BEFORE the bar, never its ancestor or child. There
+          is no backdrop-filter anywhere in the phone top area (WebKit diffused the text). */}
       {!nav && <div className="top-tint mobile-library__top-tint" style={scrimStyle} data-testid="top-tint" aria-hidden />}
     <div
       ref={barRef}

@@ -2,31 +2,20 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import MobileGridHeader from "./MobileGridHeader";
 
-// #538: blur and tint are sibling layers before the bar, never its parent or child.
-describe("MobileGridHeader blur layers (#538)", () => {
-  it("renders blur and tint as empty siblings before the bar", () => {
+// #538: the only layer behind the phone grid header is the dark fade, a sibling before the bar.
+describe("MobileGridHeader fade layer (#538)", () => {
+  it("renders the fade as an empty sibling right before the bar, and no blur layer", () => {
     render(
       <MobileGridHeader showSelect selectMode={false} onToggleSelect={() => {}}>
         <div data-testid="title">Library</div>
       </MobileGridHeader>,
     );
     const bar = screen.getByTestId("top-bar");
-    const blur = screen.getByTestId("top-blur");
     const tint = screen.getByTestId("top-tint");
-    expect(blur.nextElementSibling).toBe(tint);
-    expect(tint.nextElementSibling).toBe(bar);
-    expect(bar.contains(blur) || bar.contains(tint)).toBe(false);
-    expect(blur.children).toHaveLength(0);
-    expect(tint.children).toHaveLength(0);
-  });
-
-  it("drops the blur layer while the viewer covers the grid", () => {
-    render(
-      <MobileGridHeader viewerOpen showSelect selectMode={false} onToggleSelect={() => {}}>
-        <div>Library</div>
-      </MobileGridHeader>,
-    );
     expect(screen.queryByTestId("top-blur")).toBeNull();
+    expect(tint.nextElementSibling).toBe(bar);
+    expect(bar.contains(tint)).toBe(false);
+    expect(tint.children).toHaveLength(0);
   });
 
   it("a pushed grid has no layers (solid grouped background)", () => {
@@ -39,5 +28,6 @@ describe("MobileGridHeader blur layers (#538)", () => {
       />,
     );
     expect(screen.queryByTestId("top-blur")).toBeNull();
+    expect(screen.queryByTestId("top-tint")).toBeNull();
   });
 });

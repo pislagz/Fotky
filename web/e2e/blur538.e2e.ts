@@ -1,56 +1,34 @@
 import { type Page, expect, test } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 
-// #538: the top blur / scrim sits UNDER header text and buttons. Scrolled
-// content under the header, iPhone viewport. Screenshots: e2e/screenshots/538-*.png.
+// #538 (fix539d): NO backdrop-filter anywhere in the phone top area; the only thing behind
+// the grid header is a dark top-to-transparent gradient. Real iPhone WebKit diffused header
+// text next to any blur layer, so the blur is gone rather than tuned.
 const USER = { username: "demo-user", password: "demo-user-pass-1" };
+const ADMIN = { username: "demo-admin", password: "demo-admin-pass-1" };
+const OUT = process.env.SHOTS_DIR ?? "e2e/screenshots/fix539";
 
+test.use({ viewport: { width: 393, height: 852 } });
 test.beforeEach(({}, info) => {
   test.skip(info.project.name !== "iphone", "iPhone viewport only");
+  mkdirSync(OUT, { recursive: true });
 });
 
-async function signIn(page: Page) {
-  await page.goto("/");
-  await page.getByLabel("Username").fill(USER.username);
-  await page.getByLabel("Password").fill(USER.password);
+async function signIn(page: Page, who = USER, path = "/") {
+  await page.goto(path);
+  await page.getByLabel("Username").fill(who.username);
+  await page.getByLabel("Password").fill(who.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.locator(".tab-bar")).toBeVisible({ timeout: 20000 });
 }
 
-// Header text and controls must not sit inside a backdrop-filter element, and no
-// positioned layer with a filter may be painted after (above) them. elementsFromPoint
-// skips pointer-events:none layers, so this walks the DOM and computed styles instead.
-async function expectOnTop(page: Page, sel: string) {
-  const problems = await page.locator(sel).first().evaluate((el) => {
-    const out: string[] = [];
-    const filtered = (n: Element) => {
-      const cs = getComputedStyle(n);
-      return (cs.backdropFilter || cs.getPropertyValue("-webkit-backdrop-filter") || "none") !== "none";
-    };
-    for (let n: Element | null = el.parentElement; n && n !== document.body; n = n.parentElement) {
-      if (filtered(n)) out.push(`ancestor with backdrop-filter: ${n.className}`);
-    }
-    const r = el.getBoundingClientRect();
-    for (const n of document.querySelectorAll("*")) {
-      if (n === el || n.contains(el) || el.contains(n) || !filtered(n)) continue;
-      const nr = n.getBoundingClientRect();
-      const overlaps = nr.left < r.right && nr.right > r.left && nr.top < r.bottom && nr.bottom > r.top;
-      // DOCUMENT_POSITION_FOLLOWING (4): n comes after el, so it paints above at equal z-index.
-      if (overlaps && el.compareDocumentPosition(n) & 4 && getComputedStyle(n).zIndex !== "-1") {
-        const cz = Number(getComputedStyle(n).zIndex) || 0;
-        if (cz >= 0 && !n.closest(".tab-bar,.mobile-library__view-switch")) out.push(`later blur layer over it: ${n.className}`);
-      }
-    }
-    return out;
-  });
-  expect(problems, `${sel} is covered or blurred`).toEqual([]);
-}
-
-test("#538 Library header is sharp over scrolled photos", async ({ page }) => {
-  mkdirSync("e2e/screenshots", { recursive: true });
+async function openLibrary(page: Page) {
   await signIn(page);
+  await expect(page.locator(".tab-bar")).toBeVisible({ timeout: 20000 });
   await page.locator(".tab-bar").getByRole("button", { name: "Library" }).click();
   await page.getByRole("tab", { name: "All Photos" }).click();
+}
+
+async function scrollGrid(page: Page) {
   const scroller = page.locator(".mobile-library__scroll:visible").first();
   await expect(async () => {
     await scroller.evaluate((el) => (el.scrollTop = Math.max(0, el.scrollHeight / 2)));
@@ -58,286 +36,133 @@ test("#538 Library header is sharp over scrolled photos", async ({ page }) => {
     expect(await scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(100);
   }).toPass({ timeout: 10000 });
   await page.waitForTimeout(500);
-  await page.screenshot({ path: "e2e/screenshots/538-library-all.png" });
-  // The blur layer must span the status bar through the buttons and extend below them.
-  const reach = await page.evaluate(() => {
-    const bg = document.querySelector(".top-blur") as HTMLElement;
-    const r = bg.getBoundingClientRect();
-    const cs = getComputedStyle(bg);
-    const lowest = Math.max(
-      ...[".mobile-library__large-title", ".mobile-library__subtitle", ".mobile-library__select-button"].map(
-        (s) => document.querySelector(s)?.getBoundingClientRect().bottom ?? 0,
-      ),
-    );
-    return { top: r.top, bottom: r.bottom, lowest, blur: cs.backdropFilter, mask: cs.maskImage || cs.webkitMaskImage };
-  });
-  expect(reach.top).toBeLessThanOrEqual(0);
-  expect(reach.bottom).toBeGreaterThanOrEqual(reach.lowest + 16);
-  expect(reach.blur).toMatch(/blur\(/);
-  expect(reach.mask).toContain("linear-gradient");
-  for (const sel of [".mobile-library__large-title", ".mobile-library__subtitle", ".mobile-library__select-button"]) {
-    if (await page.locator(`${sel}:visible`).count()) await expectOnTop(page, `${sel}:visible`);
-  }
-});
-
-test("#538 viewer header is sharp over the photo", async ({ page }) => {
-  mkdirSync("e2e/screenshots", { recursive: true });
-  await signIn(page);
-  await page.locator(".tab-bar").getByRole("button", { name: "Library" }).click();
-  await page.getByRole("tab", { name: "All Photos" }).click();
-  await page.locator(".mobile-library__scroll:visible img").first().click();
-  await expect(page.locator(".mobile-viewer__topbar")).toBeVisible();
-  await page.waitForTimeout(800);
-  await page.screenshot({ path: "e2e/screenshots/538-viewer.png" });
-  for (const sel of [".mobile-viewer__title-primary", ".mobile-viewer__topbar .mobile-viewer__icon-button"]) {
-    if (await page.locator(sel).count()) await expectOnTop(page, sel);
-  }
-});
-
-const shot = (page: Page, name: string) => page.screenshot({ path: `e2e/screenshots/538-${name}.png` });
-
-async function scrollUnder(page: Page, sel: string) {
-  const scroller = page.locator(`${sel}:visible`).first();
-  await scroller.evaluate((el) => (el.scrollTop = Math.min(el.scrollHeight, 400)));
-  await page.waitForTimeout(500);
 }
 
-test("#538 Collections (Albums) large title and bar blur are sharp", async ({ page }) => {
-  mkdirSync("e2e/screenshots", { recursive: true });
-  await signIn(page);
-  await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Albums" }).click();
-  await expect(page.locator(".large-title-screen").first()).toBeVisible();
-  await page.waitForLoadState("networkidle");
-  await shot(page, "collections-rest");
-  const scroll = page.getByTestId("large-title-scroll");
-  await scroll.evaluate((el) => (el.scrollTop = Math.min(el.scrollHeight - el.clientHeight, 200)));
-  await page.waitForTimeout(500);
-  await shot(page, "collections-scrolled");
-  await expectOnTop(page, ".large-title-bar__title");
-  await expectOnTop(page, ".tab-bar__label >> nth=0");
-});
-
-test("#538 album view header is sharp over scrolled photos", async ({ page }) => {
-  mkdirSync("e2e/screenshots", { recursive: true });
-  await signIn(page);
-  await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Albums" }).click();
-  const tile = page.locator(".album-card").first();
-  await expect(tile).toBeVisible({ timeout: 15000 });
-  await tile.click();
-  await expect(page.locator(".mobile-library__top-bar--nav")).toBeVisible();
-  await page.waitForTimeout(800);
-  await scrollUnder(page, ".mobile-library__scroll");
-  await shot(page, "album");
-  for (const sel of [".mobile-library__back", ".mobile-library__top-bar--nav h1"]) {
-    if (await page.locator(`${sel}:visible`).count()) await expectOnTop(page, `${sel}:visible`);
-  }
-});
-
-test("#538 search screen is sharp", async ({ page }) => {
-  mkdirSync("e2e/screenshots", { recursive: true });
-  await signIn(page);
-  await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Search", exact: true }).click();
-  const field = page.getByRole("searchbox", { name: "Search photos" });
-  await field.fill("a");
-  await page.waitForTimeout(1200);
-  await shot(page, "search");
-  await expectOnTop(page, ".search-box");
-});
-
-test("#538 viewer Info sheet is sharp", async ({ page }) => {
-  mkdirSync("e2e/screenshots", { recursive: true });
-  await signIn(page);
-  await page.locator(".tab-bar").getByRole("button", { name: "Library" }).click();
-  await page.getByRole("tab", { name: "All Photos" }).click();
-  await page.locator(".mobile-library__scroll:visible img").first().click();
-  await page.getByRole("button", { name: "Info", exact: true }).click();
-  const sheet = page.getByTestId("viewer-info-sheet");
-  await expect(sheet).toBeVisible();
-  await page.waitForTimeout(800);
-  await shot(page, "sheet");
-  await expectOnTop(page, '[data-testid="viewer-info-sheet"] .info-card__primary, [data-testid="viewer-info-sheet"] button');
-});
-
-// Guard: in every phone view, no backdrop-filter element contains the header text or
-// buttons (a button may carry its OWN glass; that is the button, not a layer over others).
-async function noFilteredAncestors(page: Page, selectors: string[]) {
+// Computed style: the elements matched by `selectors`, their ancestors and descendants have
+// no backdrop-filter, no filter and no text-shadow blur above 2px; and no visible element
+// anywhere in the top 160px (outside the tab bar / selection bar) has a backdrop-filter.
+async function expectNoBlurInTop(page: Page, selectors: string[]) {
   const bad = await page.evaluate((sels) => {
     const out: string[] = [];
-    const filtered = (n: Element) => {
+    const bf = (n: Element) => {
       const cs = getComputedStyle(n);
-      return (cs.backdropFilter || cs.getPropertyValue("-webkit-backdrop-filter") || "none") !== "none";
+      return cs.backdropFilter || cs.getPropertyValue("-webkit-backdrop-filter") || "none";
     };
+    const name = (n: Element) => `${n.tagName.toLowerCase()}.${(n as HTMLElement).className}`;
     for (const sel of sels) {
       for (const el of document.querySelectorAll(sel)) {
-        if (!(el as HTMLElement).offsetParent && getComputedStyle(el).position !== "fixed") continue;
-        const own = el.closest("button, a");
-        for (let n: Element | null = el.parentElement; n && n !== document.body; n = n.parentElement) {
-          if (n === own) continue;
-          if (filtered(n)) out.push(`${sel} inside ${n.className}`);
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height) continue;
+        const chain: Element[] = [el, ...el.querySelectorAll("*")];
+        for (let n = el.parentElement; n && n !== document.documentElement; n = n.parentElement) chain.push(n);
+        for (const n of chain) {
+          if (bf(n) !== "none") out.push(`${sel}: backdrop-filter on ${name(n)}`);
+          const cs = getComputedStyle(n);
+          if (cs.filter !== "none") out.push(`${sel}: filter on ${name(n)}`);
+          const blurPx = [...cs.textShadow.matchAll(/(-?[\d.]+)px (-?[\d.]+)px ([\d.]+)px/g)].map((m) => Number(m[3]));
+          if (blurPx.some((b) => b > 2)) out.push(`${sel}: text-shadow ${cs.textShadow} on ${name(n)}`);
         }
       }
+    }
+    for (const n of document.querySelectorAll("*")) {
+      if (bf(n) === "none") continue;
+      const r = n.getBoundingClientRect();
+      if (!r.width || !r.height || r.top >= 160) continue;
+      if (n.closest(".tab-bar, .mobile-library__select-bar, .mobile-viewer__bottombar, .mobile-viewer__bar-bg--bottom")) continue;
+      out.push(`top-area element with backdrop-filter: ${name(n)}`);
     }
     return out;
   }, selectors);
   expect(bad).toEqual([]);
 }
 
-test("#538 guard: Library, viewer, Albums, More, Search and Admin have no filtered ancestor over header text", async ({ page }) => {
-  await signIn(page);
-  const nav = page.getByRole("navigation", { name: "Primary" });
-  const common = [".tab-bar__label"];
-  await nav.getByRole("button", { name: "Library" }).click();
-  for (const view of ["Years", "Months", "Days", "All Photos"]) {
-    await page.getByRole("tab", { name: view }).click();
-    await page.waitForTimeout(300);
-    await noFilteredAncestors(page, [
-      ...common,
-      ".mobile-library__top-bar *",
-      ".mobile-library__large-title",
-      ".mobile-library__subtitle",
-      ".mobile-library__select-button",
-    ]);
-  }
-  await page.locator(".mobile-library__scroll:visible img").first().click();
-  await expect(page.locator(".mobile-viewer__topbar")).toBeVisible();
-  await noFilteredAncestors(page, [".mobile-viewer__topbar *", ".mobile-viewer__bottombar *"]);
-  await page.getByRole("button", { name: "Close" }).click();
-  for (const name of ["Albums", "More"]) {
-    await nav.getByRole("button", { name }).click();
-    await page.waitForTimeout(300);
-    await noFilteredAncestors(page, [...common, ".large-title-bar *", ".large-title-screen__title"]);
-  }
-  await nav.getByRole("button", { name: "Search", exact: true }).click();
-  await noFilteredAncestors(page, [...common, ".search-screen *"]);
-  await page.goto("/admin");
-  await page.waitForTimeout(800);
-  await noFilteredAncestors(page, [".admin-nav *", ".admin-main h1"]);
-});
+const shot = (page: Page, name: string, scheme: string) => page.screenshot({ path: `${OUT}/fix539d-${name}-${scheme}.png` });
 
-// Sharpness: with only the blur layer on (tint hidden), the title's ink pixels are the
-// same whether real photos or a flat colour are behind it.
-test("#538 Library title pixels are identical with and without photos under the blur", async ({ browser }) => {
-  const ctx = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-    deviceScaleFactor: 2,
-    isMobile: true,
-    hasTouch: true,
-    colorScheme: "dark",
-  });
-  const page = await ctx.newPage();
-  await signIn(page);
-  await page.locator(".tab-bar").getByRole("button", { name: "Library" }).click();
-  await page.getByRole("tab", { name: "All Photos" }).click();
-  const scroller = page.locator(".mobile-library__scroll:visible").first();
-  await expect(async () => {
-    await scroller.evaluate((el) => (el.scrollTop = 600));
-    expect(await scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(100);
-  }).toPass({ timeout: 10000 });
-  await page.evaluate(() => document.querySelectorAll<HTMLElement>(".top-tint").forEach((e) => (e.style.display = "none")));
-  await page.waitForTimeout(500);
-  const title = page.locator(".mobile-library__large-title:visible").first();
-  const box = (await title.boundingBox())!;
-  const clip = { x: box.x, y: box.y, width: Math.min(box.width, 200), height: box.height };
-  const ink = async () => {
-    const png = await page.screenshot({ clip });
-    return await page.evaluate(async (b64) => {
-      const img = new Image();
-      img.src = `data:image/png;base64,${b64}`;
-      await img.decode();
-      const c = document.createElement("canvas");
-      c.width = img.width;
-      c.height = img.height;
-      const g = c.getContext("2d")!;
-      g.drawImage(img, 0, 0);
-      const d = g.getImageData(0, 0, c.width, c.height).data;
-      let n = 0;
-      for (let i = 0; i < d.length; i += 4) if (d[i] > 235 && d[i + 1] > 235 && d[i + 2] > 235) n++;
-      return n;
-    }, png.toString("base64"));
-  };
-  const over = await ink();
-  await scroller.evaluate((el) => ((el as HTMLElement).style.visibility = "hidden"));
-  await page.waitForTimeout(200);
-  const flat = await ink();
-  expect(over).toBeGreaterThan(50);
-  expect(Math.abs(over - flat) / flat).toBeLessThan(0.05);
-  await ctx.close();
-});
+for (const scheme of ["light", "dark"] as const) {
+  test.describe(scheme, () => {
+    test.use({ colorScheme: scheme });
 
-// ---- #538 follow-up (real iPhone): top blur ONLY on scrolling grids, under the header ----
-const OUT = process.env.BLUR538_SHOTS ?? "e2e/screenshots";
+    test("Library grid: dark fade, no blur on header, its ancestors or buttons", async ({ page }) => {
+      await openLibrary(page);
+      await scrollGrid(page);
+      await shot(page, "library-grid", scheme);
+      await expectNoBlurInTop(page, [
+        ".mobile-library__top-bar",
+        ".mobile-library__large-title",
+        ".mobile-library__subtitle",
+        ".mobile-library__top-actions button",
+        ".mobile-library__select-button",
+        ".filter-menu__button",
+      ]);
+      expect(await page.locator(".top-blur").count()).toBe(0);
+      const fade = await page.evaluate(() => {
+        const t = document.querySelector(".top-tint") as HTMLElement;
+        const bar = document.querySelector(".mobile-library__top-bar") as HTMLElement;
+        const cs = getComputedStyle(t);
+        return {
+          image: cs.backgroundImage,
+          top: t.getBoundingClientRect().top,
+          bottom: t.getBoundingClientRect().bottom,
+          barBottom: bar.getBoundingClientRect().bottom,
+          z: Number(cs.zIndex),
+          barZ: Number(getComputedStyle(bar).zIndex),
+        };
+      });
+      expect(fade.image).toContain("linear-gradient");
+      expect(fade.top).toBeLessThanOrEqual(0);
+      expect(fade.bottom).toBeGreaterThan(fade.barBottom);
+      expect(fade.z).toBeLessThan(fade.barZ);
+      // The header buttons keep a solid translucent fill (not transparent, not glass).
+      const fill = await page.locator(".mobile-library__select-button").first().evaluate((e) => getComputedStyle(e).backgroundColor);
+      expect(fill).toMatch(scheme === "dark" ? /rgba\(28, 28, 30, 0\.72\)/ : /rgba\(242, 242, 247, 0\.78\)/);
+    });
 
-// Visible elements with a backdrop-filter that are not a button's own glass and not the
-// bottom bar / tab bar (those stay). Anything else is a "layer" that could blur content.
-function blurLayers(page: Page) {
-  return page.evaluate(() => {
-    const out: string[] = [];
-    for (const n of document.querySelectorAll("*")) {
-      const cs = getComputedStyle(n);
-      const f = cs.backdropFilter || cs.getPropertyValue("-webkit-backdrop-filter") || "none";
-      if (f === "none") continue;
-      const r = n.getBoundingClientRect();
-      if (!r.width || !r.height || cs.visibility === "hidden" || cs.display === "none") continue;
-      if (n.closest("button, a, .tab-bar, .mobile-viewer__bar-bg--bottom, .mobile-library__select-bar")) continue;
-      if (r.top < innerHeight / 2) out.push(`${(n as HTMLElement).className} @top=${Math.round(r.top)}`);
-    }
-    return out;
+    test("Albums large title bar has no blur", async ({ page }) => {
+      await signIn(page);
+      await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Albums" }).click();
+      await expect(page.locator(".large-title-screen").first()).toBeVisible();
+      await page.waitForTimeout(600);
+      await shot(page, "albums", scheme);
+      await expectNoBlurInTop(page, [".large-title-bar", ".large-title-bar__bg", ".large-title-screen__title"]);
+      const scroll = page.getByTestId("large-title-scroll");
+      await scroll.evaluate((el) => (el.scrollTop = Math.min(el.scrollHeight - el.clientHeight, 200)));
+      await page.waitForTimeout(500);
+      await expectNoBlurInTop(page, [".large-title-bar", ".large-title-bar__bg", ".large-title-bar__title"]);
+    });
+
+    test("Album grid (pushed) back button and title have no blur", async ({ page }) => {
+      await signIn(page);
+      await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Albums" }).click();
+      const tile = page.locator(".album-card").first();
+      await expect(tile).toBeVisible({ timeout: 15000 });
+      await tile.click();
+      await expect(page.locator(".mobile-library__top-bar--nav")).toBeVisible();
+      await page.waitForTimeout(600);
+      await expectNoBlurInTop(page, [".mobile-library__top-bar--nav", ".mobile-library__back"]);
+    });
+
+    test("admin People top nav has no blur", async ({ page }) => {
+      await signIn(page, ADMIN, "/admin");
+      await expect(page.getByRole("navigation", { name: "Admin sections" })).toBeVisible({ timeout: 20000 });
+      await page.evaluate(() => (window.location.hash = "people"));
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await page.waitForTimeout(400);
+      await shot(page, "admin-people", scheme);
+      await expectNoBlurInTop(page, [".admin-nav", ".admin-nav button", ".admin-main h1"]);
+    });
+
+    test("viewer top bar and Info sheet have no blur", async ({ page }) => {
+      await openLibrary(page);
+      await page.locator(".mobile-library__scroll:visible img").first().click();
+      await expect(page.locator(".mobile-viewer__topbar")).toBeVisible();
+      await page.waitForTimeout(800);
+      await shot(page, "viewer", scheme);
+      await expectNoBlurInTop(page, [".mobile-viewer__topbar", ".mobile-viewer__topbar .mobile-viewer__icon-button"]);
+      await page.getByRole("button", { name: "Info", exact: true }).click();
+      await expect(page.getByTestId("viewer-info-sheet")).toBeVisible();
+      await page.waitForTimeout(800);
+      await shot(page, "info", scheme);
+      await expectNoBlurInTop(page, [".mobile-viewer__topbar", '[data-testid="viewer-info-sheet"]']);
+    });
   });
 }
-
-test.describe("#538 top blur only on grids", () => {
-  test.use({ viewport: { width: 393, height: 852 } });
-
-  test("grid: blur layer is below the header and the header has no filtered ancestor", async ({ page }) => {
-    await signIn(page);
-    await page.locator(".tab-bar").getByRole("button", { name: "Library" }).click();
-    await page.getByRole("tab", { name: "All Photos" }).click();
-    const scroller = page.locator(".mobile-library__scroll:visible").first();
-    await expect(async () => {
-      await scroller.evaluate((el) => (el.scrollTop = Math.max(0, el.scrollHeight / 2)));
-      expect(await scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(100);
-    }).toPass({ timeout: 10000 });
-    await page.waitForTimeout(500);
-    await page.screenshot({ path: `${OUT}/fix539c-grid-top.png` });
-    const z = await page.evaluate(() => {
-      const num = (s: string) => Number(getComputedStyle(document.querySelector(s)!).zIndex);
-      const blur = document.querySelector(".top-blur")!;
-      const bar = document.querySelector(".mobile-library__top-bar")!;
-      return {
-        blur: num(".top-blur"),
-        bar: num(".mobile-library__top-bar"),
-        sameParent: blur.parentElement === bar.parentElement,
-        blurHasChildren: blur.children.length,
-      };
-    });
-    expect(z.sameParent).toBe(true);
-    expect(z.blur).toBeLessThan(z.bar);
-    expect(z.blurHasChildren).toBe(0);
-    await noFilteredAncestors(page, [".mobile-library__top-bar *", ".mobile-library__large-title", ".mobile-library__subtitle"]);
-    await expectOnTop(page, ".mobile-library__large-title:visible");
-  });
-
-  test("viewer and Info sheet have no top blur layer", async ({ page }) => {
-    await signIn(page);
-    await page.locator(".tab-bar").getByRole("button", { name: "Library" }).click();
-    await page.getByRole("tab", { name: "All Photos" }).click();
-    await page.locator(".mobile-library__scroll:visible img").first().click();
-    await expect(page.locator(".mobile-viewer__topbar")).toBeVisible();
-    await page.waitForTimeout(800);
-    await page.screenshot({ path: `${OUT}/fix539c-viewer.png` });
-    expect(await blurLayers(page)).toEqual([]);
-    await page.getByRole("button", { name: "Info", exact: true }).click();
-    await expect(page.getByTestId("viewer-info-sheet")).toBeVisible();
-    await page.waitForTimeout(800);
-    await page.screenshot({ path: `${OUT}/fix539c-info.png` });
-    expect(await blurLayers(page)).toEqual([]);
-  });
-
-  test("Albums (non-grid) and album grid header", async ({ page }) => {
-    await signIn(page);
-    await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Albums" }).click();
-    await expect(page.locator(".large-title-screen").first()).toBeVisible();
-    await page.waitForTimeout(500);
-    expect(await blurLayers(page)).toEqual([]);
-  });
-});

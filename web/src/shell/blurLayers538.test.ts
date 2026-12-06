@@ -12,64 +12,89 @@ function blocks(source: string) {
   return [...source.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selector: m[1].trim(), body: m[2] }));
 }
 
-describe("header blur sits under the content (#538)", () => {
-  it("no phone header or viewer bar container carries a backdrop-filter", () => {
-    const blurred = blocks(css + phone).filter(
-      (b) =>
-        /(?<!-)backdrop-filter: (?!none)/.test(b.body) &&
-        /(^|,|\s)\.(mobile-library__top-bar|mobile-viewer__topbar|mobile-viewer__bottombar)(\s*(,|$))/.test(
-          b.selector.replace(/\.shell--mobile\s+/g, ""),
-        ),
-    );
-    expect(blurred.map((b) => b.selector)).toEqual([]);
+const admin = readFileSync(resolve(root, "src/admin/admin.css"), "utf8");
+const hasBlur = (body: string) => /backdrop-filter:\s*(?!none)/.test(body);
+
+// Selectors that make up the phone top area. Any rule that names one of them (or a
+// descendant of it) must not carry a backdrop-filter, prefixed or not.
+const TOP_AREA = [
+  /top-tint/,
+  /top-blur/,
+  /mobile-library__top-bar/,
+  /mobile-library__top-actions/,
+  /mobile-library__title-block/,
+  /mobile-library__glass-button(?!.*select-bar)/,
+  /mobile-library__select-button/,
+  /mobile-library__pill/,
+  /mobile-library__back/,
+  /mobile-screen__back/,
+  /mobile-screen__header/,
+  /large-title/,
+  /admin-nav/,
+  /mobile-viewer__topbar/,
+  /mobile-viewer__icon-button/,
+  /mobile-viewer__info/,
+  /account-menu__trigger/,
+];
+
+describe("phone top area has no backdrop-filter, only a dark fade (#538)", () => {
+  it("no rule for any phone top-area selector carries a backdrop-filter", () => {
+    const offenders = blocks(css + phone + admin)
+      .filter((b) => TOP_AREA.some((re) => re.test(b.selector)) && /backdrop-filter/.test(b.body))
+      .map((b) => b.selector);
+    expect(offenders).toEqual([]);
   });
 
-  it("top material layers are siblings: absolute, no text, no pointer events, below the bar", () => {
-    expect(css).toMatch(/\.top-blur,\s*\.top-tint \{[^}]*position: absolute;[^}]*z-index: 2;[^}]*pointer-events: none/);
+  it("the blur layer, its hook usage and the bar-bg top layer are gone", () => {
+    expect(css).not.toMatch(/\.top-blur|top-blur/);
+    expect(css).not.toMatch(/\.mobile-library__top-bar-bg|\.mobile-viewer__bar-bg--top/);
+    expect(css).not.toMatch(/\.large-title-bar__bg[^{]*\{[^}]*backdrop-filter/);
+  });
+
+  it("the fade layer is an absolute, text-free sibling below the bar, covering the header", () => {
+    const tint = blocks(css).filter((b) => b.selector === ".top-tint").map((b) => b.body).join("\n");
+    expect(tint).toMatch(/position: absolute/);
+    expect(tint).toMatch(/z-index: 2/);
+    expect(tint).toMatch(/pointer-events: none/);
+    expect(tint).toMatch(/height: calc\(var\(--grid-top-h, \d+px\) \+ 28px\)/);
     expect(css).toMatch(/\.mobile-library__top-bar \{[^}]*z-index: 3/);
-    expect(css).toMatch(/\.mobile-viewer__bar-bg \{[^}]*position: absolute;[^}]*z-index: 1;[^}]*backdrop-filter[^}]*pointer-events: none/);
     expect(css).toMatch(/\.mobile-viewer__topbar \{\s*position: relative;\s*z-index: 2/);
-    expect(css).not.toMatch(/\.mobile-library__top-bar-bg/);
-    // No bar rule parents a layer any more.
-    expect(css).not.toMatch(/\.mobile-viewer__(top|bottom)bar > \.mobile-viewer__bar-bg/);
   });
 
-  it("the blur layer has the filter and mask and NO opacity or background of its own", () => {
-    const body = blocks(css).filter((b) => b.selector === ".top-blur").map((b) => b.body).join("\n");
-    expect(body).toMatch(/(?<!-)backdrop-filter: var\(--blur-(medium|material|bar)\)/);
-    expect(body).toMatch(/(?<!-)mask-image: linear-gradient\(to bottom,[^;]*transparent 100%\)/);
-    expect(body).not.toMatch(/opacity|background/);
-    // ...and it reaches 28px below the bar.
-    const shared = blocks(css).filter((b) => /\.top-blur/.test(b.selector) && /height/.test(b.body)).map((b) => b.body).join("\n");
-    expect(shared).toMatch(/height: calc\(var\(--grid-top-h, \d+px\) \+ 28px\)/);
+  it("the fade is a dark top-to-transparent gradient", () => {
+    const grad = css.match(/\.mobile-library__top-tint,[^{]*\{([^}]*)\}/)?.[1] ?? "";
+    expect(grad).toMatch(/linear-gradient\(\s*to bottom,\s*var\(--scrim-header\) 0%/);
+    expect(grad).toMatch(/var\(--scrim-clear\) 100%/);
   });
 
-  it("no bar that fades with opacity contains a backdrop-filter layer", () => {
-    // An ancestor with opacity < 1 is a backdrop root: the blur inside it sees only its own box.
-    expect(phone).not.toMatch(/\.large-title-bar > /);
-    expect(phone).toMatch(/\.large-title-bar__bg \{[^}]*opacity: 0;/);
-    expect(phone).not.toMatch(/\.large-title-bar__bg \{[^}]*backdrop-filter/);
-    expect(css).not.toMatch(/\.mobile-viewer__bar-bg--top/);
-    // The phone override that used to switch the viewer layer off is gone.
-    expect(phone).not.toMatch(/mobile-viewer__bottombar,\s*\.shell--mobile \.mobile-viewer__bar-bg/);
+  it("header buttons use a solid semi-opaque fill token, not glass", () => {
+    const tokens = readFileSync(resolve(root, "src/shell/tokens.css"), "utf8");
+    expect(tokens).toContain("--glass-button: rgba(242, 242, 247, 0.78)");
+    expect(tokens).toContain("--glass-button: rgba(28, 28, 30, 0.72)");
+    const glass = blocks(css).filter((b) => b.selector === ".mobile-library__glass-button").map((b) => b.body).join("");
+    expect(glass).toMatch(/background: var\(--glass-button\)/);
+    for (const sel of [".shell--mobile .mobile-library__back,\n.shell--mobile .mobile-screen__back", ".shell--mobile .mobile-viewer__topbar .mobile-viewer__icon-button"]) {
+      const body = blocks(phone).find((b) => b.selector === sel)?.body ?? "";
+      expect(body).toMatch(/background: var\(--glass-button\)/);
+    }
   });
 
-  it("admin phone nav (text and buttons) carries no backdrop-filter", () => {
-    const nav = blocks(phone).filter((b) => /html \.admin-nav$/.test(b.selector));
-    expect(nav.map((b) => b.body).join("")).toMatch(/(?<!-)backdrop-filter: none/);
+  it("header text carries no filter and at most a 2px shadow", () => {
+    const block = blocks(css).find((b) => b.selector === ".mobile-library__title-block")?.body ?? "";
+    expect(block).not.toMatch(/(?<!backdrop-)filter:/);
+    expect(block).toMatch(/text-shadow: 0 1px 2px/);
   });
 
   it("no pseudo-element carries a backdrop-filter, in any stylesheet", () => {
-    const sheets = [css, phone, readFileSync(resolve(root, "src/admin/admin.css"), "utf8")];
-    const offenders = sheets.flatMap((sheet) =>
+    const offenders = [css, phone, admin].flatMap((sheet) =>
       blocks(sheet)
-        .filter((b) => /(?<!-)backdrop-filter: (?!none)/.test(b.body) && /::(before|after)/.test(b.selector))
+        .filter((b) => hasBlur(b.body) && /::(before|after)/.test(b.selector))
         .map((b) => b.selector),
     );
     expect(offenders).toEqual([]);
   });
 
-  it("tab bar and select bar blur live on real layers under their buttons", () => {
+  it("tab bar and select bar are untouched: their blur lives on real layers under their buttons", () => {
     expect(phone).toMatch(/\.tab-bar__bg \{[^}]*z-index: 0;[^}]*backdrop-filter/);
     expect(phone).toMatch(/\.mobile-library__select-bar-bg \{[^}]*z-index: 0;[^}]*backdrop-filter/);
     expect(phone).toMatch(/\.mobile-library__select-bar > :not\(\.mobile-library__select-bar-bg\) \{[^}]*z-index: 1/);
