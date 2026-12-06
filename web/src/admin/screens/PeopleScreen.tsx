@@ -13,6 +13,7 @@ import {
 import { describeError, switchLabel, useAccessToggle } from "../sharing";
 import { Footer, GroupedList, Row } from "../ui/GroupedList";
 import SavedStatus, { useSaveStatus } from "../ui/SavedStatus";
+import PlainSelect from "../ui/PlainSelect";
 import SkeletonRow from "../ui/SkeletonRow";
 import Switch from "../ui/Switch";
 import { formatWhen } from "../ui/format";
@@ -307,7 +308,7 @@ function DefaultLibraryRow({
       detail="Opens when they start the app or come back after a while."
       control={
         <>
-          <select
+          <PlainSelect
             aria-label={`Default library for ${user.username}`}
             value={user.default_library_id ?? libraries[0].id}
             onChange={async (event) => {
@@ -320,7 +321,7 @@ function DefaultLibraryRow({
                 {library.display_name}
               </option>
             ))}
-          </select>
+          </PlainSelect>
           <SavedStatus state={state} message={error} />
         </>
       }
