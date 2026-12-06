@@ -39,11 +39,14 @@ test("swipe up opens Info, swipe down on the photo follows the finger and closes
   await expect.poll(() => progress(page)).toBe(1);
   await page.waitForTimeout(500);
 
-  // Start well inside the shrunken photo (above the cards).
+  // Start well inside the visible photo (above the cards). With #594 the photo is
+  // zoomed to cover the strip above the sheet, so the stage's box starts above the
+  // screen: clamp to the viewport.
   const stage = (await page.getByTestId("mobile-viewer-stage").boundingBox())!;
+  const sheet = (await page.getByTestId("viewer-info-sheet").boundingBox())!;
   const x = 195;
-  const y0 = stage.y + 60;
-  expect(y0).toBeLessThan(stage.y + stage.height);
+  const y0 = Math.max(stage.y, 0) + 60;
+  expect(y0).toBeLessThan(sheet.y - 20);
 
   // Short pull: follows the finger, then springs back open on release.
   await touch("touchStart", x, y0);
@@ -54,7 +57,7 @@ test("swipe up opens Info, swipe down on the photo follows the finger and closes
   await expect.poll(() => progress(page)).toBe(1);
   await expect(page.getByTestId("viewer-info-sheet")).toBeVisible();
 
-  // A swipe that starts above the shrunken photo (the bare viewer) drives it too.
+  // A swipe that starts in the top strip of the screen drives it too.
   await touch("touchStart", x, 15);
   for (let y = 15; y <= 75; y += 10) await touch("touchMove", x, y);
   expect(await progress(page)).toBeLessThan(1);
