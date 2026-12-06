@@ -36,7 +36,7 @@ describe("standalone viewport", () => {
   it("keeps the home-indicator inset on the tab bar and the notch inset on headers", () => {
     expect(rule(":root")).toMatch(/--safe-bottom:\s*env\(safe-area-inset-bottom/);
     expect(rule(".tab-bar")).toMatch(/var\(--safe-bottom\)/);
-    expect(rule(".mobile-screen__header")).toMatch(/env\(safe-area-inset-top/);
+    expect(rule(".mobile-screen__header")).toMatch(/var\(--safe-top\)/);
   });
 });
 
