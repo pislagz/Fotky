@@ -593,7 +593,7 @@ _MIGRATIONS: list[list[str]] = [
         "ALTER TABLE assets ADD COLUMN exposure_bias REAL",
         "UPDATE libraries SET reindex_needed = 1 WHERE last_indexed_signature IS NOT NULL",
     ],
-    # 34 (#553): a user's default ("main") library. NULL = none chosen; the
+    # 35 (#553): a user's default ("main") library. NULL = none chosen; the
     # effective default (`effective_default_library_id`) then falls back to
     # the user's first remaining library, so unsharing or deleting the chosen
     # one needs no cleanup. Users with exactly one library get it stored.
