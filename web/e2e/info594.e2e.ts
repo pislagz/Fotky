@@ -3,7 +3,7 @@ import { type Page, expect, test } from "@playwright/test";
 // #594: with Info open on the phone the photo is enlarged to cover the area
 // above the sheet (iOS 27 Photos); no backdrop shows there, light or dark.
 const USER = { username: "demo-user", password: "demo-user-pass-1" };
-const OUT = "/home/rakazo/bots/cmw8ixbcpsvpwpemldnhqrcf4";
+const OUT = "e2e/screenshots/fix594";
 
 async function signIn(page: Page) {
   await page.goto("/");
@@ -69,7 +69,7 @@ for (const scheme of ["light", "dark"] as const) {
             .map((el) => el.className),
         );
         expect(blurred).toEqual([]);
-        await page.screenshot({ path: `${OUT}/fix589c-${scheme}-${shape}.png` });
+        await page.screenshot({ path: `${OUT}/iphone-${scheme}-${shape}.png` });
       });
     });
   }
