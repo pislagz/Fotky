@@ -1,9 +1,11 @@
 import { useSyncExternalStore } from "react";
 
-// "Photo Format" (#507, renamed #512): only the file format of HEIC photos on
-// Download and Share. Most Compatible converts them to JPEG; HEIC sends them as
-// stored (with the Live Photo video). Videos and JPEGs are never converted and
-// edits are always included. Stored values stay "automatic" / "original".
+// "Photo Format" (#507, #512, #552): the file format of photos on Download and
+// Share. Original (the default) is the photo as shown in Photos, in its own
+// format (edited render if edited, HEIC stays HEIC, Live Photo video comes
+// along). Most Compatible is always JPEG. Videos and JPEGs are never converted.
+// Stored values stay "automatic" (= Most Compatible) / "original". Nothing
+// stored means the user never chose, so they get the default, Original.
 export type TransferFormat = "automatic" | "original";
 
 const KEY = "photos-viewer:transfer-format";
@@ -22,9 +24,9 @@ function dropOldKeys(): void {
 export function getTransferFormat(): TransferFormat {
   dropOldKeys();
   try {
-    return localStorage.getItem(KEY) === "original" ? "original" : "automatic";
+    return localStorage.getItem(KEY) === "automatic" ? "automatic" : "original";
   } catch {
-    return "automatic";
+    return "original";
   }
 }
 
@@ -47,19 +49,19 @@ function subscribe(listener: () => void): () => void {
 }
 
 export function useTransferFormat(): [TransferFormat, (value: TransferFormat) => void] {
-  const value = useSyncExternalStore(subscribe, getTransferFormat, () => "automatic" as const);
+  const value = useSyncExternalStore(subscribe, getTransferFormat, () => "original" as const);
   return [value, setTransferFormat];
 }
 
-export const TRANSFER_FORMAT_OPTIONS: { value: TransferFormat; label: string }[] = [
-  { value: "automatic", label: "Most Compatible (JPEG)" },
-  { value: "original", label: "HEIC (Original Format)" },
+export const TRANSFER_FORMAT_OPTIONS: { value: TransferFormat; label: string; detail: string }[] = [
+  { value: "original", label: "Original", detail: "The photo as you see it in Photos, in its own format." },
+  { value: "automatic", label: "Most Compatible", detail: "Always JPEG." },
 ];
 
 export const PHOTO_FORMAT_LABEL = "Photo Format";
 // The desktop footer points to Download > Unmodified Original, the phone one to
 // the viewer's ••• menu; both exist only for edited items (#535, #578).
 export const PHOTO_FORMAT_FOOTER_MAC =
-  "Applies to downloads and shares. Edits are always included. To get the photo without edits, choose Download Unmodified Original.";
+  "Used when you download or share. Edits are included. To get the photo without edits, choose Download Unmodified Original.";
 export const PHOTO_FORMAT_FOOTER_IPHONE =
-  "Applies to sharing. Edits are always included. To get the photo without edits, open ••• > Download Unmodified Original.";
+  "Used when you share. Edits are included. To get the photo without edits, open ••• > Download Unmodified Original.";

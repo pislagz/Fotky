@@ -1,8 +1,10 @@
+import { flowBusy } from "../export/exportModel";
 import { type CSSProperties, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { AssetListItem } from "../../api";
 import { assetAlt } from "../assetAlt";
 import { Icon } from "../icons";
 import { copyAssetLink } from "./download";
+import { useLibraryShared } from "./librarySharing";
 import DownloadMenu from "../export/DownloadMenu";
 import ProgressRing from "../export/ProgressRing";
 import TransferHud from "../export/TransferHud";
@@ -56,6 +58,7 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
   const { zoomOut } = useZoomTransition({ rootRef, stageRef, item });
   const { closing, dismiss } = useDismiss(onCloseNow, zoomOut);
   const onClose = useCallback(() => dismiss(), [dismiss]);
+  const linkShared = useLibraryShared(libraryId);
   const { detail, failed: detailFailed } = useAssetDetailState(libraryId, item?.id ?? null);
   const lastTitle = useRef<ViewerTitle | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -380,22 +383,24 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
           {title.secondary && <span className="desktop-viewer__title-secondary">{title.secondary}</span>}
         </div>
         <div className="desktop-viewer__topbar-right">
-          <button type="button" className="toolbar-button" onClick={handleCopyLink} aria-label="Copy Link">
-            <Icon name="link" size={16} />
-          </button>
+          {linkShared && (
+            <button type="button" className="toolbar-button" onClick={handleCopyLink} aria-label="Copy Link">
+              <Icon name="link" size={16} />
+            </button>
+          )}
           {transfer.caps.share && (
             <button
               type="button"
               className="toolbar-button"
               onClick={() => void transfer.share([item])}
-              disabled={!!outside || transfer.flow.state.phase !== "idle"}
+              disabled={!!outside || flowBusy(transfer.flow.state)}
               aria-label="Share"
             >
               {transfer.shareBusy ? <ProgressRing fraction={null} className="zip-ring" label="Share progress" /> : <Icon name="share" size={16} />}
             </button>
           )}
           <DownloadMenu
-            disabled={!!outside || transfer.flow.state.phase !== "idle"}
+            disabled={!!outside || flowBusy(transfer.flow.state)}
             hasEdited={!!detail?.has_edited}
             ring={transfer.downloadBusy ? <ProgressRing fraction={transfer.flowFraction} className="zip-ring" label="Download progress" /> : undefined}
             onDownload={() => handleDownload()}
