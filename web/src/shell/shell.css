@@ -3548,6 +3548,14 @@ html.has-app-height .shell--mobile {
   transition: none;
 }
 
+/* #595: catches swipes that start beside or above the shrunken photo. */
+.mobile-viewer__info-catcher {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  touch-action: none;
+}
+
 .mobile-viewer__info-sheet {
   position: absolute;
   left: 0;
