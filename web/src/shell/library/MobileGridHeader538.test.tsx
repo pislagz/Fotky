@@ -20,6 +20,15 @@ describe("MobileGridHeader blur layers (#538)", () => {
     expect(tint.children).toHaveLength(0);
   });
 
+  it("drops the blur layer while the viewer covers the grid", () => {
+    render(
+      <MobileGridHeader viewerOpen showSelect selectMode={false} onToggleSelect={() => {}}>
+        <div>Library</div>
+      </MobileGridHeader>,
+    );
+    expect(screen.queryByTestId("top-blur")).toBeNull();
+  });
+
   it("a pushed grid has no layers (solid grouped background)", () => {
     render(
       <MobileGridHeader

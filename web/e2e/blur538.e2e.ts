@@ -263,3 +263,81 @@ test("#538 Library title pixels are identical with and without photos under the 
   expect(Math.abs(over - flat) / flat).toBeLessThan(0.05);
   await ctx.close();
 });
+
+// ---- #538 follow-up (real iPhone): top blur ONLY on scrolling grids, under the header ----
+const OUT = process.env.BLUR538_SHOTS ?? "e2e/screenshots";
+
+// Visible elements with a backdrop-filter that are not a button's own glass and not the
+// bottom bar / tab bar (those stay). Anything else is a "layer" that could blur content.
+function blurLayers(page: Page) {
+  return page.evaluate(() => {
+    const out: string[] = [];
+    for (const n of document.querySelectorAll("*")) {
+      const cs = getComputedStyle(n);
+      const f = cs.backdropFilter || cs.getPropertyValue("-webkit-backdrop-filter") || "none";
+      if (f === "none") continue;
+      const r = n.getBoundingClientRect();
+      if (!r.width || !r.height || cs.visibility === "hidden" || cs.display === "none") continue;
+      if (n.closest("button, a, .tab-bar, .mobile-viewer__bar-bg--bottom, .mobile-library__select-bar")) continue;
+      if (r.top < innerHeight / 2) out.push(`${(n as HTMLElement).className} @top=${Math.round(r.top)}`);
+    }
+    return out;
+  });
+}
+
+test.describe("#538 top blur only on grids", () => {
+  test.use({ viewport: { width: 393, height: 852 } });
+
+  test("grid: blur layer is below the header and the header has no filtered ancestor", async ({ page }) => {
+    await signIn(page);
+    await page.locator(".tab-bar").getByRole("button", { name: "Library" }).click();
+    await page.getByRole("tab", { name: "All Photos" }).click();
+    const scroller = page.locator(".mobile-library__scroll:visible").first();
+    await expect(async () => {
+      await scroller.evaluate((el) => (el.scrollTop = Math.max(0, el.scrollHeight / 2)));
+      expect(await scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(100);
+    }).toPass({ timeout: 10000 });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${OUT}/fix539c-grid-top.png` });
+    const z = await page.evaluate(() => {
+      const num = (s: string) => Number(getComputedStyle(document.querySelector(s)!).zIndex);
+      const blur = document.querySelector(".top-blur")!;
+      const bar = document.querySelector(".mobile-library__top-bar")!;
+      return {
+        blur: num(".top-blur"),
+        bar: num(".mobile-library__top-bar"),
+        sameParent: blur.parentElement === bar.parentElement,
+        blurHasChildren: blur.children.length,
+      };
+    });
+    expect(z.sameParent).toBe(true);
+    expect(z.blur).toBeLessThan(z.bar);
+    expect(z.blurHasChildren).toBe(0);
+    await noFilteredAncestors(page, [".mobile-library__top-bar *", ".mobile-library__large-title", ".mobile-library__subtitle"]);
+    await expectOnTop(page, ".mobile-library__large-title:visible");
+  });
+
+  test("viewer and Info sheet have no top blur layer", async ({ page }) => {
+    await signIn(page);
+    await page.locator(".tab-bar").getByRole("button", { name: "Library" }).click();
+    await page.getByRole("tab", { name: "All Photos" }).click();
+    await page.locator(".mobile-library__scroll:visible img").first().click();
+    await expect(page.locator(".mobile-viewer__topbar")).toBeVisible();
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: `${OUT}/fix539c-viewer.png` });
+    expect(await blurLayers(page)).toEqual([]);
+    await page.getByRole("button", { name: "Info", exact: true }).click();
+    await expect(page.getByTestId("viewer-info-sheet")).toBeVisible();
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: `${OUT}/fix539c-info.png` });
+    expect(await blurLayers(page)).toEqual([]);
+  });
+
+  test("Albums (non-grid) and album grid header", async ({ page }) => {
+    await signIn(page);
+    await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Albums" }).click();
+    await expect(page.locator(".large-title-screen").first()).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(await blurLayers(page)).toEqual([]);
+  });
+});

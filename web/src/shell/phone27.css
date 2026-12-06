@@ -651,7 +651,7 @@
 
 /* ---------------------------------------------------------------------- */
 /* iOS 27 Settings-style large title (More, Albums): the title scrolls with */
-/* the content; a small centred title fades in over a soft blur when gone. */
+/* the content; a small centred title fades in over a soft fade when gone. */
 /* ---------------------------------------------------------------------- */
 .shell--mobile .large-title-screen {
   position: relative;
@@ -687,7 +687,7 @@
   transition: opacity var(--dur-chrome) var(--ease-chrome);
 }
 
-/* Soft edge: grouped-background gradient plus a blur that fades out downward.
+/* Soft edge: grouped-background gradient only. No blur (#538: top blur is for grids).
    A SIBLING of the bar, before it (#538): the bar fades with opacity, which would
    make it the backdrop root and cut the blur off from the content, and nothing
    with text may sit inside a backdrop-filter layer or share its stacking context.
@@ -703,10 +703,6 @@
   opacity: 0;
   transition: opacity var(--dur-chrome) var(--ease-chrome);
   background: linear-gradient(to bottom, var(--color-bg-grouped) 45%, transparent);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  -webkit-mask-image: linear-gradient(to bottom, var(--color-black) 55%, transparent);
-  mask-image: linear-gradient(to bottom, var(--color-black) 55%, transparent);
 }
 
 .shell--mobile .large-title-bar__bg[data-collapsed="true"] {

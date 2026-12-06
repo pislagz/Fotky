@@ -48,7 +48,8 @@ describe("header blur sits under the content (#538)", () => {
     // An ancestor with opacity < 1 is a backdrop root: the blur inside it sees only its own box.
     expect(phone).not.toMatch(/\.large-title-bar > /);
     expect(phone).toMatch(/\.large-title-bar__bg \{[^}]*opacity: 0;/);
-    expect(phone).toMatch(/\.large-title-bar__bg \{[^}]*backdrop-filter: blur\(12px\)/);
+    expect(phone).not.toMatch(/\.large-title-bar__bg \{[^}]*backdrop-filter/);
+    expect(css).not.toMatch(/\.mobile-viewer__bar-bg--top/);
     // The phone override that used to switch the viewer layer off is gone.
     expect(phone).not.toMatch(/mobile-viewer__bottombar,\s*\.shell--mobile \.mobile-viewer__bar-bg/);
   });

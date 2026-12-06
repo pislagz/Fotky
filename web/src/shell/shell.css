@@ -3110,13 +3110,6 @@ html.has-app-height .shell--mobile {
   transition: opacity var(--dur-chrome) ease-in-out;
 }
 
-.mobile-viewer__bar-bg--top {
-  top: 0;
-  height: calc(var(--viewer-top-h, 64px) + 24px);
-  -webkit-mask-image: linear-gradient(to bottom, var(--color-black) 0%, var(--color-black) 65%, transparent 100%);
-  mask-image: linear-gradient(to bottom, var(--color-black) 0%, var(--color-black) 65%, transparent 100%);
-}
-
 .mobile-viewer__bar-bg--bottom {
   bottom: 0;
   height: calc(var(--viewer-bottom-h, 120px) + 24px);

@@ -716,9 +716,8 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
           }}
         />
       )}
-      {/* #538: bar material = sibling layers of the bars (not inside them: the bars fade with
-          opacity, which would cut the blur off from the photo). */}
-      <div className="mobile-viewer__bar-bg mobile-viewer__bar-bg--top" aria-hidden />
+      {/* #538: no top blur in the viewer or Info (only scrolling grids have one). The bottom
+          material is a sibling layer of the bar (the bar fades with opacity). */}
       <div className="mobile-viewer__bar-bg mobile-viewer__bar-bg--bottom" aria-hidden />
       <div ref={topBarRef} className={`mobile-viewer__topbar${moreOpen ? " has-more-open" : ""}`}>
         <button type="button" className="mobile-viewer__icon-button" onClick={onClose} aria-label="Close">
