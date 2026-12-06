@@ -476,9 +476,21 @@ export default function DesktopShell({
       {/* inert while collapsed: the width animates to 0 but the links must
           leave the Tab order and the accessibility tree. */}
       <aside className={`sidebar${underFooter ? " sidebar--footer-sep" : ""}${scrolled ? " sidebar--scrolled" : ""}`} id="app-sidebar"
-        data-scope-keep-within=".account-menu"
+        data-scope-keep
         aria-label="Sidebar"
         inert={!isOpen}
+        onClickCapture={(event) => {
+          // #598: the sidebar stays live under an open photo. Picking another
+          // view remounts the grid, which closes the viewer. Picking the view
+          // you are in must not remount it (that would reset it), so it just
+          // closes the viewer back to that grid.
+          const item = (event.target as Element).closest(".sidebar__item[aria-current=page]");
+          const back = item && document.querySelector<HTMLElement>(".desktop-viewer__back");
+          if (back) {
+            event.stopPropagation();
+            back.click();
+          }
+        }}
         onClick={(event) => {
           // #392: choosing a sidebar item dismisses the overlay.
           if (narrow && (event.target as Element).closest(".sidebar__item:not(:disabled)")) setOverlayOpen(false);
