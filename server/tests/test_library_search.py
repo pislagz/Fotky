@@ -326,7 +326,7 @@ def test_migration_21_flags_indexed_libraries_for_reindex(tmp_path):
         db.execute("ALTER TABLE assets DROP COLUMN place_offline")  # D41
         db.execute("ALTER TABLE users DROP COLUMN avatar_version")  # 26 (#256)
         db.execute("ALTER TABLE users DROP COLUMN show_on_profiles")  # 31 (#519)
-        db.execute("ALTER TABLE users DROP COLUMN display_name")  # 34 (#555)
+        db.execute("ALTER TABLE users DROP COLUMN display_name")  # 36 (#555)
         db.execute("ALTER TABLE assets DROP COLUMN is_syndicated")  # migration 27
         for column in (  # migration 33 (#548)
             "lens_model",
@@ -536,7 +536,7 @@ def test_migration_25_flags_indexed_libraries_for_reindex(tmp_path):
     try:
         db.execute("ALTER TABLE users DROP COLUMN avatar_version")  # 26 (#256)
         db.execute("ALTER TABLE users DROP COLUMN show_on_profiles")  # 31 (#519)
-        db.execute("ALTER TABLE users DROP COLUMN display_name")  # 34 (#555)
+        db.execute("ALTER TABLE users DROP COLUMN display_name")  # 36 (#555)
         db.execute("ALTER TABLE assets DROP COLUMN is_syndicated")  # 27
         db.execute("ALTER TABLE assets DROP COLUMN lens_model")  # migration 33 (#548)
         db.execute("ALTER TABLE assets DROP COLUMN focal_length")  # migration 33 (#548)
