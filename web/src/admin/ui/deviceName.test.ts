@@ -14,4 +14,10 @@ describe("deviceName", () => {
   ])("%s", (raw, expected) => {
     expect(deviceName(raw)).toBe(expected);
   });
+
+  it("prefers the name the person gave", () => {
+    expect(deviceName("Mozilla/5.0 (iPhone) Safari/604.1", " Pawel's iPhone ")).toBe("Pawel's iPhone");
+    expect(deviceName(null, "Kitchen iPad")).toBe("Kitchen iPad");
+    expect(deviceName("Mozilla/5.0 (iPhone) Safari/604.1", "  ")).toBe("Safari on iPhone");
+  });
 });
