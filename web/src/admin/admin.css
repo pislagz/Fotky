@@ -384,8 +384,9 @@ body:has(.admin-app, .admin-auth) {
     grid-template-rows: auto minmax(0, 1fr);
   }
 
+  /* #597: standalone PWA draws under the status bar (viewport-fit=cover). */
   .admin-nav {
-    padding: var(--space-10) var(--space-12);
+    padding: calc(var(--safe-top) + var(--space-10)) var(--space-12) var(--space-10);
     border-right: 0;
     border-bottom: 1px solid var(--color-hairline);
     overflow-x: auto;
@@ -447,6 +448,11 @@ body:has(.admin-app, .admin-auth) {
 
   .admin-main {
     padding: var(--space-20) var(--space-16) 40px;
+  }
+
+  /* A pushed detail page hides the nav strip, so its own back link takes the inset. */
+  .admin-app[data-detail="true"] .admin-main {
+    padding-top: calc(var(--safe-top) + var(--space-20));
   }
 
   .admin-main label,
@@ -797,6 +803,13 @@ body:has(.admin-app, .admin-auth) {
   color: var(--color-label-secondary);
   overflow-wrap: anywhere;
   text-align: right;
+}
+
+.admin-row-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
 }
 
 .admin-row__control {

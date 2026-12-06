@@ -33,6 +33,7 @@ const MAP: Record<string, { kind: ActivityKind; say: Describe }> = {
   passkey_add: { kind: "sign-in", say: (p) => `${p.who} added a passkey` },
   passkey_remove: { kind: "sign-in", say: (p) => `${p.who} removed a passkey` },
   revoke_session: { kind: "sign-in", say: (p) => `${p.who} signed ${her(p)} out of a device` },
+  rename_device: { kind: "sign-in", say: (p) => `${p.who} renamed a device of ${her(p)}` },
   assign_library: { kind: "people", say: (p) => `${p.who} shared ${lib(p)} with ${her(p)}` },
   unassign_library: { kind: "people", say: (p) => `${p.who} stopped sharing ${lib(p)} with ${her(p)}` },
   add_library: { kind: "library", say: (p) => `${p.who} added ${lib(p)}` },
