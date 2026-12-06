@@ -478,6 +478,7 @@ export default function DesktopShell({
       {/* inert while collapsed: the width animates to 0 but the links must
           leave the Tab order and the accessibility tree. */}
       <aside className={`sidebar${underFooter ? " sidebar--footer-sep" : ""}${scrolled ? " sidebar--scrolled" : ""}`} id="app-sidebar"
+        data-scope-keep-within=".account-menu"
         aria-label="Sidebar"
         inert={!isOpen}
         onClick={(event) => {

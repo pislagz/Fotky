@@ -9,13 +9,31 @@ import { type RefObject, useEffect, useRef } from "react";
 // marked is released. An element with `data-scope-keep` is never marked: the
 // desktop sidebar toggle floats over the Viewer's top bar and must stay
 // clickable and focusable (#403).
+// `data-scope-keep-within="<selector>"` keeps only the matching descendants
+// live (#598: the sidebar's account button) and makes the rest of that
+// element inert, so the sidebar's nav stays out of the Tab order.
 export function makeOutsideInert(root: HTMLElement): () => void {
   const marked: Element[] = [];
+  const inertAround = (el: Element, keep: string) => {
+    for (const child of Array.from(el.children)) {
+      if (child.hasAttribute("inert") || child.matches(keep)) continue;
+      if (child.querySelector(keep)) inertAround(child, keep);
+      else {
+        child.setAttribute("inert", "");
+        marked.push(child);
+      }
+    }
+  };
   let node: HTMLElement = root;
   while (node.parentElement && node !== document.body) {
     const parent: HTMLElement = node.parentElement;
     for (const sibling of Array.from(parent.children)) {
       if (sibling === node || sibling.hasAttribute("inert") || sibling.hasAttribute("data-scope-keep")) continue;
+      const within = sibling.getAttribute("data-scope-keep-within");
+      if (within && sibling.querySelector(within)) {
+        inertAround(sibling, within);
+        continue;
+      }
       sibling.setAttribute("inert", "");
       marked.push(sibling);
     }
