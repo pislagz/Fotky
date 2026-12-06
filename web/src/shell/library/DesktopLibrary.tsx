@@ -1,3 +1,4 @@
+import { flowBusy } from "../export/exportModel";
 import { TileOverlays } from "./TileOverlays";
 import ZipStatus, { ZipRing } from "./ZipStatus";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -13,6 +14,7 @@ import { Icon } from "../icons";
 import ZoomSlider from "../ZoomSlider";
 import { createPinchSession, listenTrackpadPinch, pinchDirection } from "../trackpadPinch";
 import { copyAssetLink } from "../viewer/download";
+import { useLibraryShared } from "../viewer/librarySharing";
 import DownloadMenu from "../export/DownloadMenu";
 import ProgressRing from "../export/ProgressRing";
 import TransferHud from "../export/TransferHud";
@@ -184,6 +186,7 @@ export default function DesktopLibrary({
   subtitle?: string;
   toolbarSlot?: HTMLElement | null;
 }) {
+  const linkShared = useLibraryShared(libraryId);
   const [switchedView, setView] = useState<ViewKey>(initialView ?? "all");
   const view = fixedView ?? switchedView;
   const segmentRef = useSlidingPill<HTMLDivElement>(view, fixedView === undefined);
@@ -992,7 +995,7 @@ export default function DesktopLibrary({
   // when nothing layered on top (Viewer, modal, menus) is open -- those own
   // the first Esc.
   const hasSelection = selected.size > 0;
-  const overlayOpen = viewerIndex !== null || contextMenu !== null || exportFlow.state.phase !== "idle";
+  const overlayOpen = viewerIndex !== null || contextMenu !== null || flowBusy(exportFlow.state);
   useEffect(() => {
     if ((!hasSelection && !infoOpen) || overlayOpen) return;
     function onKeyDown(event: KeyboardEvent) {
@@ -1092,14 +1095,14 @@ export default function DesktopLibrary({
             className="toolbar-button"
             aria-label="Share"
             onClick={handleShare}
-            disabled={selected.size === 0 || exportFlow.state.phase !== "idle"}
+            disabled={selected.size === 0 || flowBusy(exportFlow.state)}
             title="Share"
           >
             {transfer.shareBusy ? <ProgressRing fraction={transfer.flowFraction} className="zip-ring" label="Share progress" /> : <Icon name="share" size={16} />}
           </button>
         )}
         <DownloadMenu
-          disabled={selected.size === 0 || zip.busy || exportFlow.state.phase !== "idle"}
+          disabled={selected.size === 0 || zip.busy || flowBusy(exportFlow.state)}
           hasEdited={selectionHasEdited}
           ring={
             zip.state.phase === "downloading" ? (
@@ -1372,16 +1375,18 @@ export default function DesktopLibrary({
               Export to Folder…
             </button>
           )}
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              void copyAssetLink(libraryId, contextMenu.id);
-              setContextMenu(null);
-            }}
-          >
-            Copy Link
-          </button>
+          {linkShared && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                void copyAssetLink(libraryId, contextMenu.id);
+                setContextMenu(null);
+              }}
+            >
+              Copy Link
+            </button>
+          )}
         </div>
       )}
     </div>
