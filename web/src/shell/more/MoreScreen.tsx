@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { type LibrarySummary, type MeResponse, removeAvatar, shownName } from "../../api";
+import { type LibrarySummary, type MeResponse, removeAvatar, setDefaultLibrary, shownName } from "../../api";
 import AppIconDialog from "../AppIconDialog";
 import AvatarPicker from "../AvatarPicker";
 import ChangePasswordDialog from "../ChangePasswordDialog";
+import DevicesDialog from "../DevicesDialog";
 import DisplayNameDialog from "../DisplayNameDialog";
 import PasskeysDialog from "../PasskeysDialog";
 import { Icon } from "../icons";
@@ -24,6 +25,7 @@ export default function MoreScreen({
   me,
   onLogout,
   onAvatarChanged,
+  onMeChanged,
 }: {
   libraries: LibrarySummary[];
   activeLibraryId: number | undefined;
@@ -32,15 +34,19 @@ export default function MoreScreen({
   me: MeResponse;
   onLogout: () => void;
   onAvatarChanged?: () => void;
+  onMeChanged?: () => void;
 }) {
   const utilities = libraries.find((l) => l.id === activeLibraryId)?.utilities ?? { enabled: false, imports: false, hidden: false };
   const [changingPassword, setChangingPassword] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [managingPasskeys, setManagingPasskeys] = useState(false);
+  const [managingDevices, setManagingDevices] = useState(false);
   const [choosingIcon, setChoosingIcon] = useState(false);
   const [choosingAvatar, setChoosingAvatar] = useState(false);
   const [transferFormat, setTransferFormat] = useTransferFormat();
   // #519: a passwordless user cannot unlock Hidden, so it is not offered.
+  const defaultLibraryId = me.default_library_id ?? libraries[0]?.id;
+  const makeDefault = (id: number) => setDefaultLibrary(id).then(() => onMeChanged?.(), () => {});
   const showHidden = utilities.hidden && me.has_password !== false;
   return (
     <LargeTitleScreen
@@ -66,6 +72,7 @@ export default function MoreScreen({
           )}
           {changingPassword && <ChangePasswordDialog onClose={() => setChangingPassword(false)} />}
           {managingPasskeys && <PasskeysDialog onClose={() => setManagingPasskeys(false)} />}
+          {managingDevices && <DevicesDialog onClose={() => setManagingDevices(false)} />}
           {choosingIcon && <AppIconDialog onClose={() => setChoosingIcon(false)} />}
         </>
       }
@@ -129,11 +136,15 @@ export default function MoreScreen({
               <button
                 type="button"
                 role="radio"
+                aria-label={option.label}
                 aria-checked={option.value === transferFormat}
                 className="more-screen__item more-screen__item--choice"
                 onClick={() => setTransferFormat(option.value)}
               >
-                <span>{option.label}</span>
+                <span className="more-screen__choice-text">
+                  <span>{option.label}</span>
+                  <span className="more-screen__choice-detail">{option.detail}</span>
+                </span>
                 {option.value === transferFormat && (
                   <svg className="more-screen__check" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
                     <path d="M4.5 10.5 8.5 14.5 15.5 6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
@@ -147,6 +158,33 @@ export default function MoreScreen({
           {PHOTO_FORMAT_FOOTER_IPHONE}
         </p>
         {/* #303: everything the old top-right "..." menu offered. */}
+        {/* #553: which library the app opens first; only a choice with 2+. */}
+        {libraries.length > 1 && (
+          <ul className="more-screen__group" role="radiogroup" aria-label="Default library">
+            <li className="more-screen__group-label">Default library</li>
+            {libraries.map((library) => (
+              <li key={library.id}>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={library.id === defaultLibraryId}
+                  className="more-screen__item more-screen__item--choice"
+                  onClick={() => library.id !== defaultLibraryId && makeDefault(library.id)}
+                >
+                  <span>{library.display_name}</span>
+                  {library.id === defaultLibraryId && (
+                    <svg className="more-screen__check" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+                      <path d="M4.5 10.5 8.5 14.5 15.5 6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {libraries.length > 1 && (
+          <p className="more-screen__switch-note">The app opens this library when you start it or come back after a while.</p>
+        )}
         <ul className="more-screen__group">
           <li className="more-screen__group-label">Account</li>
           <li>
@@ -192,6 +230,11 @@ export default function MoreScreen({
             </button>
           </li>
           <li>
+            <button type="button" className="more-screen__item" onClick={() => setManagingDevices(true)}>
+              Devices
+            </button>
+          </li>
+          <li>
             <button type="button" className="more-screen__item" onClick={() => setChoosingIcon(true)}>
               App icon (this device)
             </button>
@@ -215,7 +258,9 @@ export default function MoreScreen({
         <LibrarySwitcher
           libraries={libraries}
           activeLibraryId={activeLibraryId}
+          defaultLibraryId={defaultLibraryId}
           onChange={onActiveLibraryChange}
+          onMakeDefault={makeDefault}
           className="more-screen__library-switcher"
         />
     </LargeTitleScreen>

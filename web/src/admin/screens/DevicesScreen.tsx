@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { listSessions, revokeSession, type SessionResponse } from "../api";
+import { listSessions, renameSession, revokeSession, type SessionResponse } from "../api";
 import InfoButton from "../../help/InfoButton";
 import { describeError } from "../sharing";
 import { deviceName } from "../ui/deviceName";
 import { formatWhen } from "../ui/format";
 import { Footer, GroupedList, Row } from "../ui/GroupedList";
 import Sheet from "../ui/Sheet";
+import { NO_AUTOFILL } from "../../noAutofill";
 import SkeletonRow from "../ui/SkeletonRow";
 
 const FOOTER =
@@ -45,6 +46,8 @@ export default function DevicesScreen() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<SessionResponse | null>(null);
   const [busy, setBusy] = useState(false);
+  const [renaming, setRenaming] = useState<SessionResponse | null>(null);
+  const [draft, setDraft] = useState("");
 
   const refresh = useCallback(() => {
     listSessions()
@@ -70,6 +73,25 @@ export default function DevicesScreen() {
     }
   }
 
+  function startRename(session: SessionResponse) {
+    setDraft(session.device_name ?? "");
+    setRenaming(session);
+  }
+
+  async function saveRename(session: SessionResponse) {
+    setBusy(true);
+    try {
+      await renameSession(session.id, draft);
+      setRenaming(null);
+      refresh();
+    } catch (err) {
+      setRenaming(null);
+      setError(describeError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   let body;
   if (sessions === null) {
     body = (
@@ -88,7 +110,7 @@ export default function DevicesScreen() {
     body = groupByPerson(sessions).map((group) => (
       <GroupedList key={group.username} heading={group.username}>
         {group.sessions.map((session) => {
-          const name = deviceName(session.device);
+          const name = deviceName(session.device, session.device_name);
           const current = session.is_current === true;
           return (
             <Row
@@ -108,16 +130,26 @@ export default function DevicesScreen() {
               value={<span title={fullDate(session.last_seen_at)}>{lastSeen(session.last_seen_at)}</span>}
               info={current ? undefined : <InfoButton helpKey="devicesSignOut" name="signing a device out" />}
               control={
-                current ? undefined : (
+                <span className="admin-row-actions">
                   <button
                     type="button"
-                    className="admin-btn admin-btn--danger"
-                    aria-label={`Sign out ${name} for ${session.username}`}
-                    onClick={() => setPending(session)}
+                    className="admin-btn"
+                    aria-label={`Rename ${name} for ${session.username}`}
+                    onClick={() => startRename(session)}
                   >
-                    Sign Out
+                    Rename
                   </button>
-                )
+                  {!current && (
+                    <button
+                      type="button"
+                      className="admin-btn admin-btn--danger"
+                      aria-label={`Sign out ${name} for ${session.username}`}
+                      onClick={() => setPending(session)}
+                    >
+                      Sign Out
+                    </button>
+                  )}
+                </span>
               }
             />
           );
@@ -134,9 +166,37 @@ export default function DevicesScreen() {
       {error && <p role="alert">{error}</p>}
       {body}
       <Footer>{FOOTER}</Footer>
+      {renaming && (
+        <Sheet
+          title={`Rename ${deviceName(renaming.device, renaming.device_name)}`}
+          onClose={() => setRenaming(null)}
+          actions={[{ label: "Save", disabled: busy, onClick: () => void saveRename(renaming) }]}
+        >
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!busy) void saveRename(renaming);
+            }}
+          >
+            <label className="admin-field">
+              Device name
+              <input
+                {...NO_AUTOFILL}
+                className="admin-input"
+                value={draft}
+                maxLength={60}
+                placeholder="Leave empty to use the automatic name"
+                onChange={(event) => setDraft(event.target.value)}
+                data-autofocus
+              />
+            </label>
+            <p>This is {renaming.username}'s device. They will see the new name too.</p>
+          </form>
+        </Sheet>
+      )}
       {pending && (
         <Sheet
-          title={`Sign out ${deviceName(pending.device)} for ${pending.username}?`}
+          title={`Sign out ${deviceName(pending.device, pending.device_name)} for ${pending.username}?`}
           onClose={() => setPending(null)}
           actions={[{ label: "Sign Out", kind: "destructive", disabled: busy, onClick: () => void signOut(pending) }]}
         >

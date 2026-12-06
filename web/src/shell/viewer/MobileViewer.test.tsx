@@ -2,11 +2,12 @@ import { readFileSync } from "node:fs";
 import { Profiler } from "react";
 import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AssetDetailResponse, AssetListItem } from "../../api";
 import { mockFetch } from "../../testHelpers";
 import MobileViewer from "./MobileViewer";
 import { ViewerActionsContext } from "./ViewerActionsContext";
+import { setSharedLibraries } from "./librarySharing";
 
 function makeItem(id: string, overrides: Partial<AssetListItem> = {}): AssetListItem {
   return {
@@ -95,6 +96,9 @@ function stubMatchMedia(reduce: boolean) {
     removeEventListener() {},
   }));
 }
+
+// #552: Copy Link shows only for a shared library; most tests want it on.
+beforeEach(() => setSharedLibraries([1]));
 
 describe("MobileViewer", () => {
   it("shows the preview thumb first and requests the original only after zooming in", async () => {
@@ -560,6 +564,21 @@ describe("MobileViewer", () => {
       expect(screen.queryByRole("menu")).toBeNull();
     });
 
+    it("hides Copy Link when the library is not shared with anyone else (#552)", () => {
+      setSharedLibraries([]);
+      mockDetail({ a1: makeDetail("a1") });
+      expect(labels(openMenu())).toEqual(["Info", "Download"]);
+    });
+
+    it("shows Copy Link again once the library becomes shared, without a reload (#552)", () => {
+      setSharedLibraries([]);
+      mockDetail({ a1: makeDetail("a1") });
+      openMenu();
+      expect(screen.queryByRole("menuitem", { name: "Copy Link" })).toBeNull();
+      act(() => setSharedLibraries([1]));
+      expect(screen.getByRole("menuitem", { name: "Copy Link" })).toBeInTheDocument();
+    });
+
     it("Download Unmodified Original shows for edited items only (#578)", async () => {
       mockDetail({ a1: makeDetail("a1", { has_edited: true }) });
       const menu = openMenu();
@@ -786,7 +805,8 @@ describe("MobileViewer", () => {
     fireEvent.click(await screen.findByLabelText("Share"));
     await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
     expect(share.mock.calls[0][0].files).toHaveLength(1);
-    expect(screen.queryByTestId("transfer-hud")).toBeNull();
+    // #534: only the "Done" confirmation, no progress HUD.
+    expect(screen.getByTestId("transfer-hud")).toHaveAttribute("data-phase", "notice");
   });
 
   it("press-and-hold shows the unedited original while held, and reverts on release", async () => {
@@ -920,15 +940,23 @@ describe("favorite status styling (#131)", () => {
   });
 });
 
-describe("MobileViewer Info layout (#548b)", () => {
+describe("MobileViewer Info layout (#548b, #112, #586)", () => {
   const css = () => readFileSync(join(__dirname, "..", "shell.css"), "utf-8");
   it("the sheet and photo move by transform from --info-p only, with a measured resting box", () => {
     const sheet = /^\.mobile-viewer__info-sheet \{([^}]*)\}/m.exec(css())?.[1] ?? "";
-    expect(sheet).toMatch(/background:\s*var\(--surface-black\)\s*;/);
+    expect(sheet).toMatch(/background:\s*var\(--surface-sheet\)\s*;/);
+    expect(sheet).not.toMatch(/rgba/);
+    // Opaque in both appearances (#112, #586): hex in light, black in dark (as on main).
+    const tokens = readFileSync(join(__dirname, "..", "tokens.css"), "utf-8");
+    expect(tokens).toMatch(/--surface-sheet:\s*#[0-9a-f]{3,6}\s*;/i);
+    expect(tokens).toMatch(/--surface-black:\s*#[0-9a-f]{3,6}\s*;/i);
+    expect(tokens).toMatch(/--surface-sheet:\s*var\(--surface-black\)\s*;/);
     expect(sheet).toMatch(/transform:\s*translateY\(calc\(\(1 - var\(--info-p/);
     expect(sheet).toMatch(/touch-action:\s*pan-y/);
     expect(sheet).toMatch(/overscroll-behavior:\s*contain/);
-    expect(css()).toMatch(/\.mobile-viewer\.has-info \.mobile-viewer__stage \{[^}]*transform: scale\(calc/);
+    expect(css()).toMatch(/\.mobile-viewer\.has-info \.mobile-viewer__stage \{[^}]*transform: translateY\(calc[^}]*scale\(calc/);
+    // #594: no dark backdrop while Info is open; the photo covers the area instead.
+    expect(css()).not.toMatch(/\.mobile-viewer\.has-info \{[^}]*background-color/);
     expect(css()).not.toMatch(/info-sheet-close/);
     expect(css()).not.toMatch(/@keyframes info-(photo|cards)-in/);
   });
@@ -963,6 +991,57 @@ describe("MobileViewer Info layout (#548b)", () => {
     expect(screen.queryByTestId("viewer-info-sheet")).toBeNull();
     // Swipe down closed Info only; the viewer is still there.
     expect(screen.getByTestId("mobile-viewer")).toBeInTheDocument();
+  });
+});
+
+describe("MobileViewer Info swipe down (#595)", () => {
+  async function openInfo() {
+    mockDetail({ a1: makeDetail("a1") });
+    render(<MobileViewer libraryId={1} items={[makeItem("a1")]} index={0} onIndexChange={() => {}} onClose={() => {}} />);
+    fireEvent.click(screen.getByLabelText("Info"));
+    await screen.findByTestId("viewer-info-sheet");
+    return screen.getByTestId("mobile-viewer");
+  }
+
+  it("a swipe down on the photo follows the finger, and a short slow pull springs back open", async () => {
+    const root = await openInfo();
+    const stage = screen.getByTestId("mobile-viewer-stage");
+    const now = vi.spyOn(Date, "now").mockImplementation(() => 1_000_000);
+    fireEvent.touchStart(stage, { touches: [{ clientX: 200, clientY: 100 }] });
+    fireEvent.touchMove(stage, { touches: [{ clientX: 200, clientY: 160 }] });
+    const p = Number(root.style.getPropertyValue("--info-p"));
+    expect(p).toBeLessThan(1);
+    expect(p).toBeGreaterThan(0.5);
+    now.mockImplementation(() => 1_001_000);
+    fireEvent.touchEnd(stage, { touches: [], changedTouches: [{ clientX: 200, clientY: 160 }] });
+    now.mockRestore();
+    expect(screen.getByTestId("viewer-info-sheet")).toBeInTheDocument();
+    expect(root).toHaveClass("is-info-open");
+  });
+
+  it("a swipe down that starts beside or above the shrunken photo closes Info too", async () => {
+    const root = await openInfo();
+    drag(screen.getByTestId("viewer-info-catcher"), [200, 20], [200, 400], 500);
+    expect(screen.queryByTestId("viewer-info-sheet")).toBeNull();
+    expect(screen.queryByTestId("viewer-info-catcher")).toBeNull();
+    expect(root).not.toHaveClass("is-info-open");
+    expect(screen.getByTestId("mobile-viewer")).toBeInTheDocument();
+  });
+
+  it("a tap on that area puts the photo back, and a swipe up there does not close anything", async () => {
+    await openInfo();
+    drag(screen.getByTestId("viewer-info-catcher"), [200, 300], [200, 100], 500);
+    expect(screen.getByTestId("viewer-info-sheet")).toBeInTheDocument();
+    const catcher = screen.getByTestId("viewer-info-catcher");
+    fireEvent.touchStart(catcher, { touches: [{ clientX: 200, clientY: 20 }] });
+    fireEvent.touchEnd(catcher, { touches: [], changedTouches: [{ clientX: 200, clientY: 20 }] });
+    expect(screen.queryByTestId("viewer-info-sheet")).toBeNull();
+  });
+
+  it("the catcher exists only while Info is mounted, so closed-Info swipes still dismiss the viewer", () => {
+    mockDetail({ a1: makeDetail("a1") });
+    render(<MobileViewer libraryId={1} items={[makeItem("a1")]} index={0} onIndexChange={() => {}} onClose={() => {}} />);
+    expect(screen.queryByTestId("viewer-info-catcher")).toBeNull();
   });
 });
 

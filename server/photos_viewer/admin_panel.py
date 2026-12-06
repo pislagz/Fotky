@@ -24,6 +24,7 @@ from . import (
     media,
     place_names,
     session_auth,
+    user_devices,
 )
 
 router = APIRouter()
@@ -50,6 +51,8 @@ class UserUpdateRequest(BaseModel):
     # #519: True drops the password (the account becomes passwordless).
     remove_password: bool = False
     show_on_profiles: bool | None = None
+    # #553: must be a library the user can see.
+    default_library_id: int | None = None
     # #555: "" or null-with-field-set clears it.
     display_name: session_auth.DisplayName | None = None
 
@@ -70,6 +73,8 @@ class UserResponse(BaseModel):
     locked: bool = False
     has_password: bool = True
     show_on_profiles: bool = True
+    # #553: effective default (chosen one, else first library), None = no library.
+    default_library_id: int | None = None
     display_name: str | None = None
 
 
@@ -89,6 +94,11 @@ def _to_user_response(
         created_at=row["created_at"],
         has_password=bool(row["password_hash"]),
         show_on_profiles=bool(row["show_on_profiles"]),
+        default_library_id=(
+            app_db.effective_default_library_id(db, row["id"])
+            if db is not None
+            else None
+        ),
         display_name=row["display_name"],
     )
 
@@ -224,6 +234,19 @@ def update_user(
             (int(payload.show_on_profiles), target["id"]),
         )
         changed_fields.append("show_on_profiles")
+    if payload.default_library_id is not None:
+        if not db.execute(
+            "SELECT 1 FROM library_assignments WHERE user_id = ? AND library_id = ?",
+            (target["id"], payload.default_library_id),
+        ).fetchone():
+            raise HTTPException(
+                status_code=400, detail="that user cannot see this library"
+            )
+        db.execute(
+            "UPDATE users SET default_library_id = ? WHERE id = ?",
+            (payload.default_library_id, target["id"]),
+        )
+        changed_fields.append("default_library")
     if payload.display_name is not None:
         db.execute(
             "UPDATE users SET display_name = ? WHERE id = ?",
@@ -475,7 +498,9 @@ def accept_invite(
         actor=payload.username,
         detail=f"role={invite['role']}",
     )
-    raw_token, max_age = session_auth.create_session(db, user_id)
+    raw_token, max_age = session_auth.create_session(
+        db, user_id, device=session_auth._device_text(request)
+    )
     response.set_cookie(
         key=session_auth.COOKIE_NAME,
         value=raw_token,
@@ -601,6 +626,7 @@ class SessionResponse(BaseModel):
     id: str
     username: str
     device: str | None
+    device_name: str | None = None
     created_at: str
     last_seen_at: str
     expires_at: str
@@ -624,6 +650,7 @@ def list_sessions(
             id=row["public_id"],
             username=row["username"],
             device=row["device"],
+            device_name=row["device_name"],
             created_at=row["created_at"],
             last_seen_at=row["last_seen_at"],
             expires_at=row["expires_at"],
@@ -657,6 +684,41 @@ def revoke_session(
     session_auth.revoke_session_by_public_id(db, session_id)
     app_db.write_audit_log(
         db, "revoke_session", user_id=row["user_id"], actor=admin["username"]
+    )
+
+
+@router.put(
+    "/api/admin/sessions/{session_id}/name",
+    response_model=SessionResponse,
+    dependencies=[Depends(session_auth.reject_cross_site_requests)],
+)
+def rename_session(
+    session_id: str,
+    payload: user_devices.RenameRequest,
+    admin: sqlite3.Row = Depends(session_auth.require_admin),
+    db: sqlite3.Connection = Depends(session_auth.get_db),
+) -> SessionResponse:
+    row = db.execute(
+        "SELECT sessions.*, users.username AS username FROM sessions "
+        "JOIN users ON users.id = sessions.user_id WHERE sessions.public_id = ?",
+        (session_id,),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="not found")
+    name = user_devices.set_device_name(db, row["id"], payload.name)
+    app_db.write_audit_log(
+        db, "rename_device", user_id=row["user_id"], actor=admin["username"]
+    )
+    return SessionResponse(
+        id=row["public_id"],
+        username=row["username"],
+        device=row["device"],
+        device_name=name,
+        created_at=row["created_at"],
+        last_seen_at=row["last_seen_at"],
+        expires_at=row["expires_at"],
+        remember_me=bool(row["remember_me"]),
+        is_current=row["id"] == admin["id"],
     )
 
 

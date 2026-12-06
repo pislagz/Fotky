@@ -232,6 +232,8 @@ def test_migration_19_flags_indexed_libraries_for_reindex(tmp_path):
         conn.execute("ALTER TABLE assets DROP COLUMN place_offline")  # D41
         conn.execute("ALTER TABLE users DROP COLUMN avatar_version")  # 26 (#256)
         conn.execute("ALTER TABLE users DROP COLUMN show_on_profiles")  # 31 (#519)
+        conn.execute("ALTER TABLE sessions DROP COLUMN device_name")  # 34 (#551)
+        conn.execute("ALTER TABLE users DROP COLUMN default_library_id")  # 35 (#553)
         conn.execute("ALTER TABLE users DROP COLUMN display_name")  # 36 (#555)
         conn.execute("ALTER TABLE assets DROP COLUMN is_syndicated")  # migration 27
         conn.execute("ALTER TABLE assets DROP COLUMN lens_model")  # migration 33 (#548)
@@ -429,8 +431,10 @@ def test_migration_32_flags_indexed_libraries_for_reindex(tmp_path):
             conn.execute(
                 f"ALTER TABLE assets DROP COLUMN {column}"
             )  # migration 33 (#548)
+        conn.execute("ALTER TABLE sessions DROP COLUMN device_name")  # 34 (#551)
         conn.execute("ALTER TABLE users DROP COLUMN display_name")  # 36 (#555)
         conn.execute("PRAGMA user_version = 32")
+        conn.execute("ALTER TABLE users DROP COLUMN default_library_id")  # 35 (#553)
         conn.execute(
             "INSERT INTO libraries (display_name, path, last_indexed_signature) VALUES ('A', 'a', 'sig')"
         )

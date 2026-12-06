@@ -175,6 +175,8 @@ export interface UserResponse {
   // #519 Family login.
   has_password?: boolean;
   show_on_profiles?: boolean;
+  // #553: the library the app opens for this person (effective, never one they can't see).
+  default_library_id?: number | null;
   // #555: null = not set.
   display_name?: string | null;
 }
@@ -206,6 +208,7 @@ export interface UserUpdate {
   password?: string;
   remove_password?: boolean;
   show_on_profiles?: boolean;
+  default_library_id?: number;
   // "" clears it.
   display_name?: string;
 }
@@ -277,6 +280,8 @@ export interface SessionResponse {
   id: string;
   username: string;
   device: string | null;
+  /** The name the person gave this device, if any. */
+  device_name?: string | null;
   created_at: string;
   last_seen_at: string;
   expires_at: string;
@@ -287,6 +292,10 @@ export interface SessionResponse {
 
 export function listSessions(): Promise<SessionResponse[]> {
   return request<SessionResponse[]>("/api/admin/sessions");
+}
+
+export function renameSession(id: string, name: string): Promise<SessionResponse> {
+  return mutate<SessionResponse>("PUT", `/api/admin/sessions/${encodeURIComponent(id)}/name`, { name });
 }
 
 export function revokeSession(id: string): Promise<void> {

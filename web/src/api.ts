@@ -61,6 +61,8 @@ export interface LibrarySummary {
   // The latest update that changed visible photos, until this user dismisses
   // it. Counts never include Hidden photos.
   updated_note?: UpdatedNote | null;
+  // #552: another enabled user can see this library (Copy Link is useful).
+  shared?: boolean;
 }
 
 export interface UpdatedNote {
@@ -87,6 +89,12 @@ export interface MeResponse {
   avatar_version?: number | null;
   // #519: false for a passwordless account (no Hidden, no password change).
   has_password?: boolean;
+  // #553: the library the app opens on a fresh start (chosen, else the first).
+  default_library_id?: number | null;
+}
+
+export function setDefaultLibrary(libraryId: number): Promise<void> {
+  return mutate<void>("PUT", "/api/me/default-library", { library_id: libraryId });
 }
 
 /** The name to show for a person: the display name if set, else the username. */
@@ -510,4 +518,24 @@ export interface MapConfig {
 
 export function getMapConfig(): Promise<MapConfig> {
   return request<MapConfig>("/api/map/config");
+}
+
+// -- This user's signed-in devices (#551) -----------------------------------
+
+export interface MyDevice {
+  id: string;
+  device: string | null;
+  device_name: string | null;
+  created_at: string;
+  last_seen_at: string;
+  is_current: boolean;
+}
+
+export function listMyDevices(): Promise<MyDevice[]> {
+  return request<MyDevice[]>("/api/me/devices");
+}
+
+/** An empty name clears the custom one. */
+export function renameMyDevice(id: string, name: string): Promise<MyDevice> {
+  return mutate<MyDevice>("PUT", `/api/me/devices/${encodeURIComponent(id)}/name`, { name });
 }

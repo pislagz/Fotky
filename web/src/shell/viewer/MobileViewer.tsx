@@ -5,6 +5,7 @@ import { Icon, type IconName } from "../icons";
 import TransferHud from "../export/TransferHud";
 import { downloadItem } from "../export/downloadItem";
 import { useExport } from "../export/useExport";
+import { useLibraryShared } from "./librarySharing";
 import { canCopyImage, copyAssetImage, copyAssetLink } from "./download";
 import { useViewerActions } from "./ViewerActionsContext";
 import { Filmstrip } from "./Filmstrip";
@@ -105,6 +106,7 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
   const { zoomOut } = useZoomTransition({ rootRef, stageRef, item });
   const { closing, dismiss } = useDismiss<ZoomFrame>(onCloseNow, zoomOut);
   const onClose = useCallback(() => dismiss(), [dismiss]);
+  const linkShared = useLibraryShared(libraryId);
   const { detail, failed: detailFailed } = useAssetDetailState(libraryId, item?.id ?? null);
   const lastTitle = useRef<ViewerTitle | null>(null);
   const [scrubbing, setScrubbing] = useState(false);
@@ -145,7 +147,7 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
   shownId.current = item?.id;
   // The tile the close zoom lands on; the opener's if that one is gone.
   useFocusScope(rootRef, { restoreTo: () => thumbnailFor(shownId.current) ?? thumbnailFor(openedFromId.current) });
-  // #548: Info is not an overlay. The photo shrinks to the top and the cards
+  // #548/#594: Info is not an overlay. The photo grows to cover the top and the cards
   // slide up under it, so nothing is made inert; Info toggles it. The gesture
   // writes `--info-p` straight onto the root (no React render per frame) and
   // CSS turns it into transforms, so the drag is 1:1 with the finger.
@@ -183,9 +185,13 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
     const rect = stageRef.current?.getBoundingClientRect();
     const targetH = window.innerHeight * 0.42;
     const stageH = rect?.height || window.innerHeight;
+    const stageW = rect?.width || window.innerWidth;
+    const stageTop = rect?.top ?? 0;
     const root = rootRef.current;
-    root?.style.setProperty("--info-photo-scale", String(Math.min(1, targetH / stageH)));
-    const top = (rect?.top ?? 0) + targetH;
+    const top = stageTop + targetH;
+    const layout = g.infoPhotoLayout(fitOf({ w: stageW, h: stageH }), { w: stageW, h: stageH, top: stageTop }, top);
+    root?.style.setProperty("--info-photo-scale", String(layout.scale));
+    root?.style.setProperty("--info-photo-ty", `${layout.ty}px`);
     root?.style.setProperty("--info-top", `${top}px`);
     infoTravel.current = Math.max(1, window.innerHeight - top);
     setInfoProgress(0);
@@ -616,7 +622,9 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
   if (!item.is_video && canCopyImage()) {
     moreRows.push({ label: "Copy Photo", icon: "copy", run: () => void copyAssetImage(libraryId, item.id).catch(() => {}) });
   }
-  moreRows.push({ label: "Copy Link", icon: "link", run: () => void copyAssetLink(libraryId, item.id).catch(() => {}) });
+  if (linkShared) {
+    moreRows.push({ label: "Copy Link", icon: "link", run: () => void copyAssetLink(libraryId, item.id).catch(() => {}) });
+  }
   if (!detail?.original_outside_library) {
     moreRows.push({
       label: "Download",
@@ -758,6 +766,19 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
           )}
         </div>
       </div>
+      {infoMounted && (
+        // #595: with Info open the photo is scaled into the top of the screen, so a
+        // swipe that starts beside or above it lands on the bare viewer. This layer
+        // sits under the stage and sheet and runs the same gesture, so a swipe down
+        // anywhere outside the cards closes Info, and a tap there puts the photo back.
+        <div
+          className="mobile-viewer__info-catcher"
+          data-testid="viewer-info-catcher"
+          onTouchStart={onTouchStart}
+          onTouchMove={onTouchMove}
+          onTouchEnd={onTouchEnd}
+        />
+      )}
       <div
         className="mobile-viewer__stage"
         data-testid="mobile-viewer-stage"

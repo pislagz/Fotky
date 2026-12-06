@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { type LibrarySummary, type MeResponse, removeAvatar, shownName } from "../api";
+import { type LibrarySummary, type MeResponse, removeAvatar, setDefaultLibrary, shownName } from "../api";
 import Avatar from "./Avatar";
 import AvatarPicker from "./AvatarPicker";
 import AppIconDialog from "./AppIconDialog";
 import ChangePasswordDialog from "./ChangePasswordDialog";
 import DisplayNameDialog from "./DisplayNameDialog";
 import { PHOTO_FORMAT_FOOTER_MAC, PHOTO_FORMAT_LABEL, TRANSFER_FORMAT_OPTIONS, useTransferFormat } from "./export/transferFormat";
+import DevicesDialog from "./DevicesDialog";
 import PasskeysDialog from "./PasskeysDialog";
 
-type SubmenuKey = "library" | "format";
+type SubmenuKey = "library" | "defaultLibrary" | "format";
 
 // Items that belong to this menu element itself, not to a nested submenu.
 function ownItems(menu: HTMLElement): HTMLElement[] {
@@ -55,6 +56,7 @@ export default function MacAccountMenu({
   activeLibraryId,
   onActiveLibraryChange,
   onAvatarChanged,
+  onMeChanged,
 }: {
   me: MeResponse;
   onLogout: () => void;
@@ -62,6 +64,7 @@ export default function MacAccountMenu({
   activeLibraryId?: number;
   onActiveLibraryChange?: (id: number) => void;
   onAvatarChanged?: () => void;
+  onMeChanged?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [sub, setSub] = useState<SubmenuKey | null>(null);
@@ -69,6 +72,7 @@ export default function MacAccountMenu({
   const [changingPassword, setChangingPassword] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [managingPasskeys, setManagingPasskeys] = useState(false);
+  const [managingDevices, setManagingDevices] = useState(false);
   const [choosingIcon, setChoosingIcon] = useState(false);
   const [choosingAvatar, setChoosingAvatar] = useState(false);
   const [transferFormat, setTransferFormat] = useTransferFormat();
@@ -361,6 +365,26 @@ export default function MacAccountMenu({
                   </div>
                 )),
               )}
+            {showLibraries &&
+              libraries.length > 1 &&
+              submenuParent(
+                "defaultLibrary",
+                "Default Library",
+                libraries.map((library) => (
+                  <div key={library.id} role="none" className="mac-menu__row">
+                    {item(
+                      library.display_name,
+                      act(() => {
+                        setDefaultLibrary(library.id).then(() => onMeChanged?.(), () => {});
+                      }),
+                      {
+                        role: "menuitemradio",
+                        checked: library.id === (me.default_library_id ?? libraries[0]?.id),
+                      },
+                    )}
+                  </div>
+                )),
+              )}
             <div role="separator" className="mac-menu__separator" />
             {submenuParent(
               "format",
@@ -372,6 +396,11 @@ export default function MacAccountMenu({
                   </div>
                 ))}
                 <div role="separator" className="mac-menu__separator" />
+                {TRANSFER_FORMAT_OPTIONS.map((option) => (
+                  <p key={option.value} className="mac-menu__caption">
+                    {option.label}: {option.detail}
+                  </p>
+                ))}
                 <p className="mac-menu__caption">{PHOTO_FORMAT_FOOTER_MAC}</p>
               </>,
             )}
@@ -387,6 +416,7 @@ export default function MacAccountMenu({
             {item("Display Name…", act(() => setEditingName(true)))}
             {me.has_password !== false && item("Change Password…", act(() => setChangingPassword(true)))}
             {item("Passkeys…", act(() => setManagingPasskeys(true)))}
+            {item("Devices…", act(() => setManagingDevices(true)))}
             {item("App Icon (This Device)…", act(() => setChoosingIcon(true)))}
             <div role="separator" className="mac-menu__separator" />
             {item("Log Out", act(onLogout))}
@@ -416,6 +446,14 @@ export default function MacAccountMenu({
         <ChangePasswordDialog
           onClose={() => {
             setChangingPassword(false);
+            triggerRef.current?.focus();
+          }}
+        />
+      )}
+      {managingDevices && (
+        <DevicesDialog
+          onClose={() => {
+            setManagingDevices(false);
             triggerRef.current?.focus();
           }}
         />
