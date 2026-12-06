@@ -261,6 +261,7 @@ export default function AppShell() {
           onDeepLinkConsumed={consumeDeepLink}
           onNoteDismissed={refreshMe}
           onAvatarChanged={refreshMe}
+          onMeChanged={refreshMe}
         />
       </PlaceInfoContext.Provider>
     );
@@ -277,6 +278,7 @@ export default function AppShell() {
         onDeepLinkConsumed={consumeDeepLink}
         onNoteDismissed={refreshMe}
           onAvatarChanged={refreshMe}
+        onMeChanged={refreshMe}
       />
     </PlaceInfoContext.Provider>
   );
