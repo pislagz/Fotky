@@ -163,3 +163,25 @@ describe("infoSettles (#548a)", () => {
     expect(g.infoSettles(0.6, 0.1)).toBe(true);
   });
 });
+
+describe("infoPhotoLayout (#594)", () => {
+  // 390x700 stage under a 354px sheet-top area.
+  const stage = { w: 390, h: 700, top: 0 };
+  it("a portrait photo that is already full-width keeps scale 1 and moves up to the middle of the area", () => {
+    const l = g.infoPhotoLayout({ w: 390, h: 520 }, stage, 354);
+    expect(l.scale).toBe(1);
+    expect(l.ty).toBe(354 / 2 - 350);
+  });
+  it("a landscape photo zooms in until it fills the area height", () => {
+    const l = g.infoPhotoLayout({ w: 390, h: 292 }, stage, 354);
+    expect(l.scale).toBeCloseTo(354 / 292, 5);
+    expect(390 * 1 * l.scale).toBeGreaterThanOrEqual(390);
+  });
+  it("never shrinks and caps the zoom for very wide photos", () => {
+    expect(g.infoPhotoLayout({ w: 390, h: 700 }, stage, 100).scale).toBe(1);
+    expect(g.infoPhotoLayout({ w: 390, h: 60 }, stage, 354).scale).toBe(g.INFO_MAX_ZOOM);
+  });
+  it("accounts for the stage's own top offset", () => {
+    expect(g.infoPhotoLayout({ w: 390, h: 520 }, { w: 390, h: 600, top: 100 }, 354).ty).toBe(177 - 400);
+  });
+});

@@ -149,6 +149,26 @@ export function fitSize(natural: Size, box: Size): Size {
   return { w: natural.w * ratio, h: natural.h * ratio };
 }
 
+// #594: with Info open the photo covers the strip of screen above the sheet
+// (iOS 27 Photos): the stage is moved so the photo's centre sits in the middle
+// of that strip and enlarged just enough to fill it, cropping the overflow.
+// `stage` is the stage's box on screen (`top` from the viewport top), `sheetTop`
+// the sheet's top edge. The enlargement is capped so a panorama is not blown up
+// beyond recognition; a capped photo leaves the plain background visible.
+export const INFO_MAX_ZOOM = 3;
+export function infoPhotoLayout(
+  fit: Size,
+  stage: Size & { top: number },
+  sheetTop: number,
+): { scale: number; ty: number } {
+  const area = { w: stage.w, h: Math.max(1, sheetTop) };
+  const cover = Math.max(area.w / Math.max(1, fit.w), area.h / Math.max(1, fit.h));
+  return {
+    scale: Math.min(INFO_MAX_ZOOM, Math.max(1, cover)),
+    ty: area.h / 2 - (stage.top + stage.h / 2),
+  };
+}
+
 // How far the zoomed image may be translated so its edge cannot leave the
 // viewport. An axis where the image is smaller than the box cannot pan.
 export function panBounds(scale: number, fit: Size, box: Size): Point {
