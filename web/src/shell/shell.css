@@ -3340,9 +3340,20 @@ html.has-app-height .shell--mobile {
   /* #594: not shrunk onto a dark backdrop; moved up and zoomed in to cover the
      area above the sheet. */
   transform-origin: 50% 50%;
+  /* The stage box starts under the top bar; the zoomed photo must reach y=0, so
+     it is not clipped to that box (the viewer root clips at the screen edge). */
+  overflow: visible;
   transform: translateY(calc(var(--info-p) * var(--info-photo-ty, 0px)))
     scale(calc(1 + var(--info-p) * (var(--info-photo-scale, 1) - 1)));
   will-change: transform;
+}
+
+/* #594: no blur layer over the photo while Info is mounted. */
+.mobile-viewer.has-info .mobile-viewer__topbar,
+.mobile-viewer.has-info .mobile-viewer__topbar *,
+.shell--mobile .mobile-viewer.has-info .mobile-viewer__topbar .mobile-viewer__icon-button {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 .mobile-viewer.has-info .mobile-viewer__topbar,
