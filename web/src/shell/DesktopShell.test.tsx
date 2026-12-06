@@ -237,6 +237,44 @@ describe("DesktopShell Library reset (#167)", () => {
   });
 });
 
+describe("sidebar under an open photo (#598)", () => {
+  function renderShell() {
+    mockFetch((url) => {
+      if (url.startsWith("/api/libraries/1/assets")) return { items: [], next_cursor: null };
+      throw new Error(`unexpected request: ${url}`);
+    });
+    return render(
+      <DesktopShell me={ME_RESPONSE} activeLibraryId={1} onActiveLibraryChange={() => {}} onLogout={() => {}} />,
+    );
+  }
+
+  it("clicking the item of the current view closes the viewer instead of resetting the view", async () => {
+    const { container } = renderShell();
+    const back = document.createElement("button");
+    back.className = "desktop-viewer__back";
+    const onBack = vi.fn();
+    back.addEventListener("click", onBack);
+    document.body.appendChild(back);
+    const sidebar = container.querySelector(".sidebar") as HTMLElement;
+    expect(sidebar).toHaveAttribute("data-scope-keep");
+    const library = await screen.findByRole("button", { name: "Library" });
+    const grid = container.querySelector(".desktop-library__grid");
+    fireEvent.click(library);
+    expect(onBack).toHaveBeenCalledTimes(1);
+    // Not remounted: the very same grid element is still there.
+    expect(container.querySelector(".desktop-library__grid")).toBe(grid);
+    back.remove();
+  });
+
+  it("without an open viewer the current item behaves as before", async () => {
+    const { container } = renderShell();
+    const library = await screen.findByRole("button", { name: "Library" });
+    const grid = container.querySelector(".desktop-library__grid");
+    fireEvent.click(library);
+    await waitFor(() => expect(container.querySelector(".desktop-library__grid")).not.toBe(grid));
+  });
+});
+
 describe("sidebar resize (#217)", () => {
   it("resizes with the keyboard within 190-300 and remembers the width", () => {
     mockFetch(() => ({ items: [], next_cursor: null, years: [], months: [], days: [], tree: [], smart: [] }));

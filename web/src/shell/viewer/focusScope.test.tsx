@@ -134,17 +134,11 @@ describe("data-scope-keep (#403)", () => {
     release();
     expect(document.getElementById("other")).not.toHaveAttribute("inert");
   });
-});
 
-describe("data-scope-keep-within (#598)", () => {
-  it("keeps only the matching descendant live", () => {
-    document.body.innerHTML = `<div id="shell"><aside id="side" data-scope-keep-within=".acct"><div id="nav"><a id="link"></a></div><div id="foot"><div class="acct" id="acct"></div></div></aside><div id="main"><div id="overlay"></div></div></div>`;
+  it("keeps a whole sidebar (nav and footer) live (#598)", () => {
+    document.body.innerHTML = `<div id="shell"><aside id="side" data-scope-keep><nav id="nav"><button id="link"></button></nav><div id="foot"></div></aside><div id="main"><div id="overlay"></div></div></div>`;
     const release = makeOutsideInert(document.getElementById("overlay")!);
-    expect(document.getElementById("side")).not.toHaveAttribute("inert");
-    expect(document.getElementById("foot")).not.toHaveAttribute("inert");
-    expect(document.getElementById("acct")).not.toHaveAttribute("inert");
-    expect(document.getElementById("nav")).toHaveAttribute("inert");
+    for (const id of ["side", "nav", "link", "foot"]) expect(document.getElementById(id)).not.toHaveAttribute("inert");
     release();
-    expect(document.getElementById("nav")).not.toHaveAttribute("inert");
   });
 });
