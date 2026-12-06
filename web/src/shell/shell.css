@@ -1181,7 +1181,7 @@ html.has-app-height .shell--mobile {
 
 .mobile-screen__header {
   flex: 0 0 auto;
-  padding: calc(env(safe-area-inset-top, 0px) + var(--space-10)) var(--space-16) var(--space-8);
+  padding: calc(var(--safe-top) + var(--space-10)) var(--space-16) var(--space-8);
   background: var(--color-bg-grouped);
 }
 
@@ -3081,7 +3081,7 @@ html.has-app-height .shell--mobile {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: max(var(--space-8), env(safe-area-inset-top)) max(var(--space-8), env(safe-area-inset-right)) var(--space-8)
+  padding: max(var(--space-8), var(--safe-top)) max(var(--space-8), env(safe-area-inset-right)) var(--space-8)
     max(var(--space-8), env(safe-area-inset-left));
 }
 
@@ -5106,7 +5106,7 @@ html.has-app-height .shell--mobile {
 /* No floating account button on the phone any more (#351), so the banner
    starts at the top, below the status bar / notch only. */
 .library-note--mobile {
-  padding: calc(env(safe-area-inset-top, 0px) + var(--space-6)) var(--space-8) var(--space-6) var(--space-16);
+  padding: calc(var(--safe-top) + var(--space-6)) var(--space-8) var(--space-6) var(--space-16);
 }
 
 .library-note__close {
