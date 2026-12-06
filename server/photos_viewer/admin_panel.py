@@ -24,6 +24,7 @@ from . import (
     media,
     place_names,
     session_auth,
+    user_devices,
 )
 
 router = APIRouter()
@@ -487,7 +488,9 @@ def accept_invite(
         actor=payload.username,
         detail=f"role={invite['role']}",
     )
-    raw_token, max_age = session_auth.create_session(db, user_id)
+    raw_token, max_age = session_auth.create_session(
+        db, user_id, device=session_auth._device_text(request)
+    )
     response.set_cookie(
         key=session_auth.COOKIE_NAME,
         value=raw_token,
@@ -613,6 +616,7 @@ class SessionResponse(BaseModel):
     id: str
     username: str
     device: str | None
+    device_name: str | None = None
     created_at: str
     last_seen_at: str
     expires_at: str
@@ -636,6 +640,7 @@ def list_sessions(
             id=row["public_id"],
             username=row["username"],
             device=row["device"],
+            device_name=row["device_name"],
             created_at=row["created_at"],
             last_seen_at=row["last_seen_at"],
             expires_at=row["expires_at"],
@@ -669,6 +674,41 @@ def revoke_session(
     session_auth.revoke_session_by_public_id(db, session_id)
     app_db.write_audit_log(
         db, "revoke_session", user_id=row["user_id"], actor=admin["username"]
+    )
+
+
+@router.put(
+    "/api/admin/sessions/{session_id}/name",
+    response_model=SessionResponse,
+    dependencies=[Depends(session_auth.reject_cross_site_requests)],
+)
+def rename_session(
+    session_id: str,
+    payload: user_devices.RenameRequest,
+    admin: sqlite3.Row = Depends(session_auth.require_admin),
+    db: sqlite3.Connection = Depends(session_auth.get_db),
+) -> SessionResponse:
+    row = db.execute(
+        "SELECT sessions.*, users.username AS username FROM sessions "
+        "JOIN users ON users.id = sessions.user_id WHERE sessions.public_id = ?",
+        (session_id,),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="not found")
+    name = user_devices.set_device_name(db, row["id"], payload.name)
+    app_db.write_audit_log(
+        db, "rename_device", user_id=row["user_id"], actor=admin["username"]
+    )
+    return SessionResponse(
+        id=row["public_id"],
+        username=row["username"],
+        device=row["device"],
+        device_name=name,
+        created_at=row["created_at"],
+        last_seen_at=row["last_seen_at"],
+        expires_at=row["expires_at"],
+        remember_me=bool(row["remember_me"]),
+        is_current=row["id"] == admin["id"],
     )
 
 

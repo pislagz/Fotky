@@ -276,6 +276,8 @@ export interface SessionResponse {
   id: string;
   username: string;
   device: string | null;
+  /** The name the person gave this device, if any. */
+  device_name?: string | null;
   created_at: string;
   last_seen_at: string;
   expires_at: string;
@@ -286,6 +288,10 @@ export interface SessionResponse {
 
 export function listSessions(): Promise<SessionResponse[]> {
   return request<SessionResponse[]>("/api/admin/sessions");
+}
+
+export function renameSession(id: string, name: string): Promise<SessionResponse> {
+  return mutate<SessionResponse>("PUT", `/api/admin/sessions/${encodeURIComponent(id)}/name`, { name });
 }
 
 export function revokeSession(id: string): Promise<void> {
