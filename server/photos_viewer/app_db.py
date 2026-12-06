@@ -611,6 +611,11 @@ _MIGRATIONS: list[list[str]] = [
         ) WHERE (SELECT COUNT(*) FROM library_assignments WHERE user_id = users.id) = 1
         """,
     ],
+    # 36 (#555): optional display name. NULL = not set; the username stays
+    # the login identifier and is never changed.
+    [
+        "ALTER TABLE users ADD COLUMN display_name TEXT",
+    ],
 ]
 
 
