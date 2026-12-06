@@ -90,4 +90,29 @@ describe("DevicesScreen (i) buttons", () => {
     ];
     for (const [name, key] of rows) expect(tipFor(name).textContent, name).toBe(HELP[key]);
   });
+
+  it("lets an admin rename any device with Save, Return and Esc", async () => {
+    const calls: Array<{ url: string; method?: string; body?: string }> = [];
+    mockFetch((url, init) => {
+      calls.push({ url: String(url), method: init?.method, body: init?.body as string | undefined });
+      return init?.method === "PUT" ? { ...SESSION, device_name: "Anna's iPad" } : [SESSION, MINE];
+    });
+    render(<DevicesScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: "Rename Safari on iPhone for alice" }));
+    const dialog = screen.getByRole("dialog");
+    const input = within(dialog).getByLabelText("Device name");
+    fireEvent.change(input, { target: { value: "Anna's iPad" } });
+    fireEvent.submit(input.closest("form") as HTMLFormElement);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const put = calls.find((c) => c.method === "PUT");
+    expect(put?.url).toBe("/api/admin/sessions/sess-1/name");
+    expect(JSON.parse(put?.body ?? "{}")).toEqual({ name: "Anna's iPad" });
+    expect(calls.filter((c) => c.method === undefined || c.method === "GET").length).toBeGreaterThan(1);
+
+    // Esc cancels without saving; the current device can be renamed too.
+    fireEvent.click(screen.getByRole("button", { name: /^Rename .* for demo-admin$/ }));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1);
+  });
 });

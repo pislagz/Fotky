@@ -1,7 +1,10 @@
 // Turns the stored device text (normally a browser user-agent) into "Safari on iPhone".
 // The server keeps the raw text; it only ever appears in a tooltip.
+// A name the person gave the device (#551) always wins over the detected one.
 
-export function deviceName(raw: string | null | undefined): string {
+export function deviceName(raw: string | null | undefined, custom?: string | null): string {
+  const given = (custom ?? "").trim();
+  if (given !== "") return given;
   const text = (raw ?? "").trim();
   if (text === "") return "Unknown device";
   const os = /iPhone/i.test(text)
