@@ -42,6 +42,7 @@ import { useLibrarySummary } from "./useLibrarySummary";
 import { useDeepLinkOpen } from "./useDeepLinkOpen";
 import { useLibraryAssets } from "./useLibraryAssets";
 import { useFullHeightGrid } from "./useFullHeightGrid";
+import { useWidthAnchor } from "./useWidthAnchor";
 import { useLandOnPeriod, useOldestFirstScroll, useViewerIndex } from "./useOldestFirstScroll";
 import { InfoCards } from "../viewer/InfoCards";
 import { InfoRows, OriginalMissingNote } from "../viewer/InfoRows";
@@ -351,6 +352,8 @@ export default function DesktopLibrary({
   useLayoutEffect(() => {
     rowVirtualizer.measure();
   }, [rowVirtualizer, containerWidth, columns]);
+  // #601: sidebar, window size: the same photos stay where they were.
+  useWidthAnchor({ scrollRef, layout, rows, columns, width: containerWidth, resetKey: zoomIndex });
 
   // Zoom anchor (#207): remember the item at the viewport's vertical centre
   // before a zoom change and scroll it back to the centre once the new rows exist.
@@ -1178,7 +1181,10 @@ export default function DesktopLibrary({
 
   // #370: in the Library root the title and date sit over the photos (Mac
   // Photos style); the heading band stays in the DOM for screen readers only.
-  const overlayHeading = title === "Library" && subtitle === undefined && !isPeriodView && !!dateRangeLabel;
+  // The band never comes back in between: with only placeholder rows on screen
+  // (a fast scrollbar drag, a resize) the label is briefly empty, and a
+  // "Library" heading in the flow shifted the whole grid down (#601).
+  const overlayHeading = title === "Library" && subtitle === undefined && !isPeriodView && (!!dateRangeLabel || (total ?? items.length) > 0);
 
   return (
     <div className="desktop-library" data-testid="desktop-library">

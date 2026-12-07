@@ -716,3 +716,12 @@
     transition: none;
   }
 }
+
+/* #601: the scrubber replaces the few-pixel native bar on the phone. */
+.shell--mobile .mobile-library__scroll {
+  scrollbar-width: none;
+}
+
+.shell--mobile .mobile-library__scroll::-webkit-scrollbar {
+  display: none;
+}

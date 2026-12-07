@@ -19,6 +19,7 @@ import FilterMenu from "./FilterMenu";
 import { useLibraryFilter } from "./useLibraryFilter";
 import { useDeepLinkOpen } from "./useDeepLinkOpen";
 import { useLibraryAssets } from "./useLibraryAssets";
+import Scrubber from "./Scrubber";
 import { useFullHeightGrid } from "./useFullHeightGrid";
 import { bucketAtIndex } from "./fullHeight";
 import { useLandOnPeriod, useOldestFirstScroll, useViewerIndex } from "./useOldestFirstScroll";
@@ -746,6 +747,7 @@ export default function MobileLibrary({
           ))}
         </div>
       )}
+      <Scrubber scrollRef={scrollRef} className={!album ? "scrubber--pill" : ""} />
       <div
         ref={scrollRef}
         className="mobile-library__scroll"
