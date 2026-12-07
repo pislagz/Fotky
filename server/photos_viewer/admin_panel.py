@@ -53,6 +53,8 @@ class UserUpdateRequest(BaseModel):
     show_on_profiles: bool | None = None
     # #553: must be a library the user can see.
     default_library_id: int | None = None
+    # #555: "" or null-with-field-set clears it.
+    display_name: session_auth.DisplayName | None = None
 
     @model_validator(mode="after")
     def _password_xor_remove(self) -> UserUpdateRequest:
@@ -73,6 +75,7 @@ class UserResponse(BaseModel):
     show_on_profiles: bool = True
     # #553: effective default (chosen one, else first library), None = no library.
     default_library_id: int | None = None
+    display_name: str | None = None
 
 
 def _to_user_response(
@@ -96,6 +99,7 @@ def _to_user_response(
             if db is not None
             else None
         ),
+        display_name=row["display_name"],
     )
 
 
@@ -243,6 +247,12 @@ def update_user(
             (payload.default_library_id, target["id"]),
         )
         changed_fields.append("default_library")
+    if payload.display_name is not None:
+        db.execute(
+            "UPDATE users SET display_name = ? WHERE id = ?",
+            (payload.display_name or None, target["id"]),
+        )
+        changed_fields.append("display_name")
     if payload.password is not None or payload.remove_password:
         new_hash = (
             session_auth.hash_password(payload.password)
