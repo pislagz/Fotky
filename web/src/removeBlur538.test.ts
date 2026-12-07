@@ -16,7 +16,7 @@ it("index.html has .remove-blur as a direct body child before #root", () => {
 });
 
 it("rule is standalone-only, fixed, 11px, click-through, clipped to text", () => {
-  const m = css.match(/@media \(display-mode: standalone\) \{\s*\.remove-blur \{([^}]*)\}\s*\}/);
+  const m = css.match(/html\.is-standalone \.remove-blur \{([^}]*)\}/);
   expect(m).not.toBeNull();
   const rule = m![1];
   expect(rule).toMatch(/position: fixed;/);
@@ -26,5 +26,23 @@ it("rule is standalone-only, fixed, 11px, click-through, clipped to text", () =>
   expect(rule).toMatch(/background-color: #fff;/);
   expect(rule).toMatch(/-webkit-background-clip: text;/);
   expect(rule).toMatch(/(^|\s)background-clip: text;/);
-  expect(css.replace(/@media \(display-mode: standalone\) \{[\s\S]*?\}\s*\}/, "")).not.toContain(".remove-blur");
+  expect(css.replace(/html\.is-standalone \.remove-blur \{[^}]*\}/, "")).not.toContain(".remove-blur");
+});
+
+const js = readFileSync(join(__dirname, "../public/early.js"), "utf8");
+const phone = readFileSync(join(__dirname, "shell/phone27.css"), "utf8");
+
+it("early.js is a no-op outside the installed app and switches the status bar by theme", () => {
+  expect(js).toMatch(/if \(!standalone\) return;/);
+  expect(js).toMatch(/navigator|nav\.standalone === true/);
+  expect(js).toMatch(/dark \? "black" : "default"/);
+  expect(js).toMatch(/dark \? "#000000" : "#ffffff"/);
+  expect(js).not.toMatch(/black-translucent/);
+});
+
+it("the solid top cap only applies under html.is-standalone", () => {
+  const caps = phone.match(/[^}]*::before\s*\{[^}]*height: 6px/g) ?? [];
+  expect(caps.length).toBe(1);
+  expect(caps[0]).toMatch(/html\.is-standalone \.shell--mobile \.mobile-library__top-bar/);
+  expect(caps[0]).toMatch(/html\.is-standalone \.shell--mobile \.mobile-viewer__topbar::before/);
 });

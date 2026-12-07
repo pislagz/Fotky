@@ -18,6 +18,9 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+    <!-- #538: installed-app only (status bar + html class). Placed after the metas it rewrites;
+         external because the CSP has no inline scripts. -->
+    <script src="/early.js"></script>
   </head>
   <body>
     <div class="remove-blur" aria-hidden="true"></div>

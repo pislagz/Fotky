@@ -21,6 +21,8 @@ describe("standalone viewport", () => {
     // #538: `default` gives a solid system bar; black-translucent made iOS 27 blur the header.
     expect(html).toMatch(/apple-mobile-web-app-status-bar-style" content="default"/);
     expect(html).not.toMatch(/black-translucent/);
+    expect(html).toMatch(/<script src="\/early\.js"><\/script>/);
+    expect(html.indexOf("early.js")).toBeGreaterThan(html.indexOf('name="theme-color"'));
     expect(html).toMatch(/name="theme-color" content="#000000" media="\(prefers-color-scheme: dark\)"/);
     expect(html).toMatch(/name="theme-color" content="#ffffff" media="\(prefers-color-scheme: light\)"/);
   });

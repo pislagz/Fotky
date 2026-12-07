@@ -76,7 +76,7 @@ async function expectNoBlurInTop(page: Page, selectors: string[]) {
   expect(bad).toEqual([]);
 }
 
-// Playwright cannot emulate display-mode, so check the shipped rule through the CSSOM and apply
+// The shipped rule is gated on html.is-standalone (set by early.js); check it through the CSSOM and apply
 // its declarations by hand to prove a tap at y=5 still reaches the app.
 async function expectRemoveBlurStrip(page: Page) {
   const info = await page.evaluate(() => {
@@ -84,11 +84,7 @@ async function expectRemoveBlurStrip(page: Page) {
     let rule: CSSStyleRule | null = null;
     for (const sheet of document.styleSheets) {
       for (const r of sheet.cssRules) {
-        if (r instanceof CSSMediaRule && r.conditionText.includes("display-mode: standalone")) {
-          for (const inner of r.cssRules) {
-            if (inner instanceof CSSStyleRule && inner.selectorText === ".remove-blur") rule = inner;
-          }
-        }
+        if (r instanceof CSSStyleRule && r.selectorText === "html.is-standalone .remove-blur") rule = r;
       }
     }
     return {
@@ -116,6 +112,10 @@ async function expectRemoveBlurStrip(page: Page) {
 }
 
 const shot = (page: Page, name: string, scheme: string) => page.screenshot({ path: `${OUT}/fix539f-${name}-${scheme}.png` });
+
+// Emulate the installed home-screen app: iOS sets navigator.standalone, early.js reads it.
+const emulateStandalone = (page: Page) =>
+  page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true, configurable: true }));
 
 // #538 (fix539f): status-bar-style is `default`, so the system bar is solid and the app's
 // first row of pixels must be one flat colour (nothing scrolls under the clock). Samples
@@ -170,7 +170,7 @@ for (const scheme of ["light", "dark"] as const) {
     test("Library grid top is solid and header buttons take taps", async ({ page }) => {
       await openLibrary(page);
       await page.waitForTimeout(500);
-      await expectSolidTop(page, SOLID[scheme]);
+      // Solid top is standalone-only now (see "standalone" tests); Safari tabs keep the old look.
       await page.locator(".filter-menu__button").first().click();
       await expect(page.getByRole("menu").first()).toBeVisible();
       await page.keyboard.press("Escape");
@@ -294,3 +294,88 @@ for (const scheme of ["light", "dark"] as const) {
     });
   });
 }
+
+// #538 (fix539g): installed-app (standalone) behaviour and the plain-Safari guarantee.
+for (const scheme of ["light", "dark"] as const) {
+  test.describe(`${scheme} standalone`, () => {
+    test.use({ colorScheme: scheme });
+
+    test("status bar follows the theme, top is solid, tab bar fully visible, header taps work", async ({ page }) => {
+      await emulateStandalone(page);
+      await openLibrary(page);
+      await page.waitForTimeout(600);
+      const info = await page.evaluate(() => ({
+        cls: document.documentElement.classList.contains("is-standalone"),
+        style: document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.getAttribute("content"),
+        themes: [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => [m.getAttribute("content"), m.getAttribute("media")]),
+        strip: getComputedStyle(document.querySelector(".remove-blur")!).position,
+      }));
+      expect(info.cls).toBe(true);
+      expect(info.style).toBe(scheme === "dark" ? "black" : "default");
+      expect(info.themes).toEqual([[scheme === "dark" ? "#000000" : "#ffffff", null]]);
+      expect(info.strip).toBe("fixed");
+      await expectSolidTop(page, SOLID[scheme]);
+      const geo = await page.evaluate(() => {
+        const r = document.querySelector(".tab-bar")!.getBoundingClientRect();
+        // The bar itself is click-through; its buttons must be hit-testable inside the viewport.
+        const b = document.querySelector(".tab-bar button")!.getBoundingClientRect();
+        const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+        return { hitName: `${hit?.tagName}.${(hit as HTMLElement | null)?.className}`, bottom: r.bottom, height: r.height, vh: window.innerHeight, hitInBar: !!hit?.closest(".tab-bar button"), btnBottom: b.bottom, docScroll: document.documentElement.scrollHeight };
+      });
+      expect(geo.bottom).toBeLessThanOrEqual(geo.vh);
+      expect(geo.bottom).toBeGreaterThan(geo.vh - 1);
+      expect(geo.height).toBeGreaterThanOrEqual(56);
+      expect(geo.hitInBar, geo.hitName).toBe(true);
+      expect(geo.btnBottom).toBeLessThanOrEqual(geo.vh);
+      await page.locator(".filter-menu__button").first().click();
+      await expect(page.getByRole("menu").first()).toBeVisible();
+      await page.keyboard.press("Escape");
+      const before = await page.locator(".mobile-library__select-button").first().textContent();
+      await page.locator(".mobile-library__select-button").first().click();
+      await expect(page.locator(".mobile-library__select-button").first()).not.toHaveText(before ?? "");
+      await page.locator(".mobile-library__select-button").first().click();
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: `${OUT}/fix539g-standalone-${scheme}-library.png` });
+    });
+  });
+}
+
+test.describe("browser (not standalone) is unchanged", () => {
+  test.use({ colorScheme: "dark" });
+
+  test("no strip, no cap, original metas and header", async ({ page }) => {
+    await openLibrary(page);
+    await page.waitForTimeout(500);
+    const info = await page.evaluate(() => {
+      const bar = document.querySelector(".mobile-library__top-bar") as HTMLElement;
+      const strip = document.querySelector(".remove-blur") as HTMLElement;
+      return {
+        cls: document.documentElement.classList.contains("is-standalone"),
+        stripPos: getComputedStyle(strip).position,
+        stripH: strip.getBoundingClientRect().height,
+        capContent: getComputedStyle(bar, "::before").content,
+        capHeight: getComputedStyle(bar, "::before").height,
+        themes: [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.getAttribute("media")),
+        style: document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.getAttribute("content"),
+      };
+    });
+    expect(info.cls).toBe(false);
+    expect(info.stripPos).toBe("static");
+    expect(info.stripH).toBe(0);
+    expect(info.capContent === "none" || info.capContent === "normal").toBe(true);
+    expect(info.themes).toEqual(["(prefers-color-scheme: light)", "(prefers-color-scheme: dark)"]);
+    expect(info.style).toBe("default");
+    // The viewer bar has no cap either.
+    await page.locator(".mobile-library__scroll:visible img").first().click();
+    await expect(page.locator(".mobile-viewer__topbar")).toBeVisible();
+    const viewerCap = await page.evaluate(() => getComputedStyle(document.querySelector(".mobile-viewer__topbar")!, "::before").content);
+    expect(viewerCap === "none" || viewerCap === "normal").toBe(true);
+    await page.goBack().catch(() => {});
+  });
+
+  test("screenshot: browser Library top", async ({ page }) => {
+    await openLibrary(page);
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: `${OUT}/fix539g-browser-dark-library-top.png`, clip: { x: 0, y: 0, width: 393, height: 200 } });
+  });
+});

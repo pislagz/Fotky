@@ -12,13 +12,13 @@ const base: HeightInputs = {
 };
 
 describe("computeAppHeight (#418)", () => {
-  it("uses the full screen height for the short cold-start viewport", () => {
-    expect(computeAppHeight(base)).toBe(852);
+  it("never stretches past the viewport below a solid status bar (#538: tab bar was clipped)", () => {
+    expect(computeAppHeight(base)).toBe(793);
   });
-  it("uses the full screen in landscape from the short side", () => {
+  it("same in landscape", () => {
     expect(
       computeAppHeight({ ...base, portrait: false, innerHeight: 340, clientHeight: 340, vvHeight: 340 }),
-    ).toBe(393);
+    ).toBe(340);
   });
   it("keeps a correct viewport as is", () => {
     expect(computeAppHeight({ ...base, innerHeight: 852, clientHeight: 852, vvHeight: 852 })).toBe(852);

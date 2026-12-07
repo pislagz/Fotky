@@ -2,7 +2,9 @@
 // status-bar height (~59px) too short on a cold start, so every vh/dvh/
 // fill-available layout ends above the real bottom edge and a black strip
 // shows under the tab bar. Rotating fixes it. CSS cannot recover the missing
-// height, so we measure the screen in JS and publish it as `--app-height`.
+// height. #538: with the solid status bar the short viewport is the real one, so the
+// screen-height stretch is gone and --app-height just mirrors the measured viewport
+// (keyboard-aware).
 // Approach follows rcarmo/piclaw docs/PWA.md. Only active on iOS standalone;
 // Safari tabs, desktop and other platforms never get the variable.
 
@@ -17,8 +19,6 @@ export interface HeightInputs {
   portrait: boolean;
 }
 
-/** Largest shortfall we treat as the iOS bug rather than a real smaller area. */
-const MAX_GAP = 100;
 /** A visual viewport this much shorter than the layout viewport is the keyboard. */
 const KEYBOARD_DELTA = 120;
 
@@ -29,13 +29,11 @@ export function computeAppHeight(i: HeightInputs): number | null {
   const vv = i.vvHeight ?? layout;
   // On-screen keyboard: follow the visual viewport, never force full height.
   if (vv < layout - KEYBOARD_DELTA) return vv;
-  // screen.* is orientation-dependent across iOS versions; pick by orientation.
-  const full = i.portrait
-    ? Math.max(i.screenWidth, i.screenHeight)
-    : Math.min(i.screenWidth, i.screenHeight);
-  const seen = Math.max(layout, vv);
-  const gap = full - seen;
-  return gap > 0 && gap <= MAX_GAP ? full : seen;
+  // #538: the status bar is solid now (`default` / `black`), so the viewport legitimately
+  // starts below it and is one status-bar height shorter than the screen. The #418 trick of
+  // stretching to screen.height made the shell overflow the bottom and clip the tab bar, so
+  // the measured viewport is used as is (the fixed inset:0 shell already fills it).
+  return Math.max(layout, vv);
 }
 
 export function isIosStandalone(): boolean {

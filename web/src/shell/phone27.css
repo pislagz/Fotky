@@ -716,11 +716,12 @@
   }
 }
 
-/* #538: with status-bar-style=default the system bar is solid, so the app's own first pixels
+/* #538: installed app only (html.is-standalone, set by early.js); Safari tabs are untouched.
+   With a solid status bar the system bar is solid, so the app's own first pixels
    must be a flat theme colour too: nothing (photo, gradient) may sit right under the clock.
    A few px of --color-bg; text starts below it, so nothing is cut off. */
-.shell--mobile .mobile-library__top-bar:not(.mobile-library__top-bar--nav)::before,
-.shell--mobile .mobile-viewer__topbar::before {
+html.is-standalone .shell--mobile .mobile-library__top-bar:not(.mobile-library__top-bar--nav)::before,
+html.is-standalone .shell--mobile .mobile-viewer__topbar::before {
   content: "";
   position: absolute;
   inset: 0 0 auto;
