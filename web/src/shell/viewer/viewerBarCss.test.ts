@@ -27,6 +27,13 @@ describe("desktop viewer top bar styling (#372)", () => {
     expect(css).toMatch(/\.desktop-viewer__title-secondary \{[^}]*font-weight: 400/s);
   });
 
+  it("never lets a tall photo squeeze the top bar; the stage shrinks instead (#603)", () => {
+    expect(css).toMatch(/\.desktop-viewer__topbar \{[^}]*flex: 0 0 auto/s);
+    expect(css).toMatch(/\.desktop-viewer__topbar \{[^}]*height: var\(--size-toolbar-desktop\)/s);
+    expect(css).toMatch(/\.desktop-viewer__main \{[^}]*min-height: 0/s);
+    expect(css).toMatch(/\.desktop-viewer__stage \{[^}]*min-height: 0/s);
+  });
+
   it("never uses a pointer cursor", () => {
     expect(css).not.toMatch(/cursor:\s*pointer/);
   });

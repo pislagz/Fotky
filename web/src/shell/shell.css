@@ -3573,6 +3573,7 @@ html.has-app-height .shell--mobile {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
 }
 
 .desktop-viewer__topbar {
@@ -3581,6 +3582,9 @@ html.has-app-height .shell--mobile {
   gap: var(--space-8);
   box-sizing: border-box;
   height: var(--size-toolbar-desktop);
+  /* #603: the viewer is a column; without this a tall photo's min-content
+     height squeezes the bar (and its padding) instead of the photo fitting. */
+  flex: 0 0 auto;
   padding: 0 var(--space-16);
   /* #434: same look as the grid toolbar. */
   background: var(--material-toolbar);
@@ -3728,6 +3732,7 @@ html.has-app-height .shell--mobile {
 .desktop-viewer__stage {
   position: relative;
   flex: 1;
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
