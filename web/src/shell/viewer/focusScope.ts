@@ -9,6 +9,8 @@ import { type RefObject, useEffect, useRef } from "react";
 // marked is released. An element with `data-scope-keep` is never marked: the
 // desktop sidebar toggle floats over the Viewer's top bar and must stay
 // clickable and focusable (#403).
+// #598: the desktop sidebar is `data-scope-keep` too: it sits beside the
+// Viewer (like Photos for Mac) and every control in it must keep working.
 export function makeOutsideInert(root: HTMLElement): () => void {
   const marked: Element[] = [];
   let node: HTMLElement = root;
