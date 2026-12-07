@@ -159,7 +159,7 @@ export default function DesktopLibrary({
   onCount,
   title = "Library",
   subtitle,
-  toolbarSlot,
+  toolbarSlots,
 }: {
   libraryId: number;
   isAdmin?: boolean;
@@ -184,7 +184,7 @@ export default function DesktopLibrary({
   title?: string;
   // Replaces the date range under the title (Search shows "N items").
   subtitle?: string;
-  toolbarSlot?: HTMLElement | null;
+  toolbarSlots?: { start: HTMLElement; center: HTMLElement; end: HTMLElement } | null;
 }) {
   const linkShared = useLibraryShared(libraryId);
   const [switchedView, setView] = useState<ViewKey>(initialView ?? "all");
@@ -1045,8 +1045,7 @@ export default function DesktopLibrary({
     anchorIdRef.current = null;
   }, []);
 
-  const controlsBar = (
-    <>
+  const barStart = (
       <div className="desktop-library__bar-left">
         <ZoomSlider
           min={0}
@@ -1068,7 +1067,9 @@ export default function DesktopLibrary({
           </button>
         </ZoomSlider>
       </div>
-        {fixedView === undefined && (
+  );
+  const barCenter = (
+        fixedView === undefined && (
         <div ref={segmentRef} role="tablist" aria-label="Library zoom" className="segmented-control">
           {DESKTOP_VIEWS.map((item) => (
             <button
@@ -1085,7 +1086,9 @@ export default function DesktopLibrary({
             </button>
           ))}
         </div>
-        )}
+        )
+  );
+  const barEnd = (
       <div className="desktop-library__bar-right">
         {/* No dead button: sharing needs a secure (https) context, so it is
             hidden where unavailable, like macOS toolbars omit unusable items. */}
@@ -1138,7 +1141,6 @@ export default function DesktopLibrary({
           </button>
         )}
       </div>
-    </>
   );
 
   // #370: in the Library root the title and date sit over the photos (Mac
@@ -1147,11 +1149,17 @@ export default function DesktopLibrary({
 
   return (
     <div className="desktop-library" data-testid="desktop-library">
-      {toolbarSlot ? (
-        createPortal(controlsBar, toolbarSlot)
+      {toolbarSlots ? (
+        <>
+          {createPortal(barStart, toolbarSlots.start)}
+          {createPortal(barCenter, toolbarSlots.center)}
+          {createPortal(barEnd, toolbarSlots.end)}
+        </>
       ) : (
         <div className="desktop-library__toolbar" data-testid="desktop-library-toolbar">
-          {controlsBar}
+          {barStart}
+          {barCenter}
+          {barEnd}
         </div>
       )}
       <div className="page-heading" data-testid="page-heading" data-overlay={overlayHeading || undefined}>
