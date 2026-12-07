@@ -185,3 +185,17 @@ describe("infoPhotoLayout (#594)", () => {
     expect(g.infoPhotoLayout({ w: 390, h: 520 }, { w: 390, h: 600, top: 100 }, 354).ty).toBe(177 - 400);
   });
 });
+
+describe("wheel swipe (#602)", () => {
+  it("a short swipe never closes, even when its events arrive in a burst", () => {
+    const burst = Array.from({ length: 6 }, (_, i) => ({ x: 0, y: (i + 1) * 3, t: 1000 + i }));
+    expect(g.wheelVelocityY(burst)).toBe(0);
+    expect(g.wheelFitDismisses({ dx: 0, dy: 18 }, g.wheelVelocityY(burst))).toBe(false);
+    expect(g.wheelFitDismisses({ dx: 0, dy: 30 }, 5)).toBe(false);
+  });
+  it("a real fast flick or a long pull still closes", () => {
+    expect(g.wheelFitDismisses({ dx: 0, dy: 60 }, 0.9)).toBe(true);
+    expect(g.wheelFitDismisses({ dx: 0, dy: 101 }, 0)).toBe(true);
+    expect(g.wheelFitDismisses({ dx: 90, dy: 60 }, 0.9)).toBe(false);
+  });
+});

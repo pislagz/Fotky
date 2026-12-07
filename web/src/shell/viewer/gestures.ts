@@ -244,6 +244,32 @@ export function fitDragOutcome(delta: { dx: number; dy: number }, box: Size): "p
   return null;
 }
 
+// #602: a two-finger trackpad swipe at fit is a drag by other means: the same
+// look (fitDragView) and the same close threshold (shouldDismiss), but it only
+// ever dismisses, so a sideways swipe leaves the photo alone.
+export const WHEEL_GESTURE_GAP_MS = 120; // no wheel event for this long = fingers off
+export function wheelFitView(delta: { dx: number; dy: number }): View {
+  return lockAxis(delta.dx, delta.dy) === "horizontal" ? FIT : fitDragView(delta);
+}
+
+// A flick only counts when it is a real swipe: events bunched into a few ms
+// (timer jitter, coalesced delivery) would read as huge velocity over a tiny
+// distance, so a short swipe must never close on speed alone.
+export const WHEEL_FLICK_MIN_PX = 48;
+export const WHEEL_FLICK_MIN_SPAN_MS = 25;
+
+export function wheelVelocityY(samples: Sample[]): number {
+  const first = samples[0];
+  const last = samples[samples.length - 1];
+  if (!first || !last || last.t - first.t < WHEEL_FLICK_MIN_SPAN_MS) return 0;
+  return velocityOf(samples).y;
+}
+
+export function wheelFitDismisses(delta: { dx: number; dy: number }, velocityY: number): boolean {
+  if (lockAxis(delta.dx, delta.dy) !== "vertical") return false;
+  return delta.dy > DISMISS_DISTANCE_PX || (velocityY > DISMISS_VELOCITY && delta.dy >= WHEEL_FLICK_MIN_PX);
+}
+
 // Wheel zoom: ctrl+wheel deltaY (trackpad pinch) to a scale factor.
 export function wheelScale(scale: number, deltaY: number): number {
   return clampZoom(scale * Math.exp(-deltaY * 0.01));
