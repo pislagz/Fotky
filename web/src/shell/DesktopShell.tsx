@@ -180,7 +180,10 @@ export default function DesktopShell({
   // results as a `search:` album; emptying the field goes back to Library.
   const search = useSearchModel(activeLibraryId ?? -1);
   const searchRef = useRef<HTMLInputElement>(null);
-  const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null);
+  // #604: the view's controls portal into three slots of the toolbar grid.
+  const [slotStart, setSlotStart] = useState<HTMLElement | null>(null);
+  const [slotCenter, setSlotCenter] = useState<HTMLElement | null>(null);
+  const [slotEnd, setSlotEnd] = useState<HTMLElement | null>(null);
   const showingSearchRef = useRef(false);
   showingSearchRef.current = !!showingSearch;
   const [searchCount, setSearchCount] = useState<{ count: number; done: boolean } | null>(null);
@@ -571,6 +574,9 @@ export default function DesktopShell({
             typing swaps the view underneath. The page title is a heading
             below this row, never inside it. */}
         <header className="shell__toolbar" data-testid="shell-toolbar">
+          {/* #604: start | centre | end share a 1fr auto 1fr grid, so the centre
+              slot is centred in the toolbar's own box whatever the sides hold. */}
+          <div className="shell__toolbar-start">
           <div className="shell__toolbar-nav">
             {view === "album" && showingPlace && (
               <button type="button" className="toolbar-button" onClick={() => selectView("map")}>
@@ -591,9 +597,14 @@ export default function DesktopShell({
               </button>
             )}
           </div>
-          <div className="shell__toolbar-controls" ref={setToolbarSlot} />
-          <div className="shell__search">
-            <DesktopSearch ref={searchRef} model={search} onRun={applyQuery} />
+            <div className="shell__toolbar-controls" ref={setSlotStart} />
+          </div>
+          <div className="shell__toolbar-center" ref={setSlotCenter} />
+          <div className="shell__toolbar-end">
+            <div className="shell__toolbar-controls shell__toolbar-controls--end" ref={setSlotEnd} />
+            <div className="shell__search">
+              <DesktopSearch ref={searchRef} model={search} onRun={applyQuery} />
+            </div>
           </div>
         </header>
         {view === "hidden" ? (
@@ -644,7 +655,7 @@ export default function DesktopShell({
                 isAdmin={me.role === "admin"}
                 title={view === "album" ? album?.title : "Library"}
                 subtitle={headingSubtitle}
-                toolbarSlot={toolbarSlot}
+                toolbarSlots={slotStart && slotCenter && slotEnd ? { start: slotStart, center: slotCenter, end: slotEnd } : null}
                 fixedView={view === "album" ? "all" : undefined}
                 libraryId={activeLibraryId}
                 initialAssetId={deepLinkAssetId}
