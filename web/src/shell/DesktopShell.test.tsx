@@ -405,3 +405,18 @@ describe("narrow sidebar overlay (#392)", () => {
     expect(shell.className).not.toContain("overlay-open");
   });
 });
+
+describe("toolbar centre column (#604)", () => {
+  it("lays the toolbar out as 1fr auto 1fr so the centre slot is centred in its own box", () => {
+    expect(css).toMatch(
+      /\n\.shell__toolbar \{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+minmax\(0,\s*1fr\)/s,
+    );
+  });
+
+  it("portals the Years/Months/All Photos control into the centre slot", () => {
+    const src = readFileSync(join(__dirname, "DesktopShell.tsx"), "utf-8");
+    expect(src).toContain('className="shell__toolbar-center"');
+    const lib = readFileSync(join(__dirname, "library", "DesktopLibrary.tsx"), "utf-8");
+    expect(lib).toContain("createPortal(barCenter, toolbarSlots.center)");
+  });
+});
