@@ -3597,6 +3597,7 @@ html.has-app-height .shell--mobile {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
 }
 
 .desktop-viewer__topbar {
@@ -3605,6 +3606,9 @@ html.has-app-height .shell--mobile {
   gap: var(--space-8);
   box-sizing: border-box;
   height: var(--size-toolbar-desktop);
+  /* #603: the viewer is a column; without this a tall photo's min-content
+     height squeezes the bar (and its padding) instead of the photo fitting. */
+  flex: 0 0 auto;
   padding: 0 var(--space-16);
   /* #434: same look as the grid toolbar. */
   background: var(--material-toolbar);
@@ -3752,6 +3756,7 @@ html.has-app-height .shell--mobile {
 .desktop-viewer__stage {
   position: relative;
   flex: 1;
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4481,14 +4486,36 @@ html.has-app-height .shell--mobile {
   position: relative;
   z-index: 10; /* the search popover hangs over the content below */
   flex: 0 0 auto;
-  display: flex;
+  /* #604: the centre column is centred in this box (the area right of the
+     sidebar, or the whole window when it is collapsed) whatever the side
+     columns hold; each side may shrink (minmax 0) so they never overlap it. */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: var(--space-10);
+  column-gap: var(--space-10);
   height: var(--size-toolbar-desktop); /* #434: as tall as the viewer bar */
   box-sizing: border-box;
   padding: 0 var(--space-16);
   border-bottom: 1px solid var(--color-toolbar-separator);
   background: var(--material-toolbar);
+}
+
+.shell__toolbar-start,
+.shell__toolbar-end {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+}
+
+.shell__toolbar-end {
+  justify-content: flex-end;
+}
+
+.shell__toolbar-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .shell__toolbar-nav {
@@ -4502,19 +4529,14 @@ html.has-app-height .shell--mobile {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: var(--space-10);
 }
 
-.shell__toolbar-controls > * {
-  flex: 0 0 auto;
+.shell__toolbar-controls--end {
+  justify-content: flex-end;
 }
 
 .shell__toolbar-controls > .desktop-library__bar-left,
 .shell__toolbar-controls > .desktop-library__bar-right {
-  flex: 1 1 0;
-}
-
-.shell__toolbar-controls > .desktop-library__spacer {
   flex: 1 1 auto;
 }
 
@@ -5054,7 +5076,7 @@ html.has-app-height .shell--mobile {
   position: relative;
 }
 
-.shell--desktop .shell__toolbar,
+.shell--desktop .shell__toolbar-start,
 .shell--desktop .desktop-library__toolbar {
   transition: padding-left var(--dur-zoom) var(--ease-zoom);
 }
@@ -5067,9 +5089,15 @@ html.has-app-height .shell--mobile {
 }
 
 /* Room for the floating sidebar toggle in the toolbar row. */
-.shell--sidebar-collapsed .shell__toolbar,
 .shell--sidebar-collapsed .desktop-library__toolbar {
   padding-left: 48px;
+}
+
+/* #604: the room sits inside the start column, not in the toolbar's own
+   padding, so the centre column stays centred in the full toolbar box (the
+   whole window width) while the sidebar is collapsed. 48px = 16px padding + 32px. */
+.shell--sidebar-collapsed .shell__toolbar-start {
+  padding-left: 32px;
 }
 
 /* Tab bar: the selected tab tints and its glyph settles in; presses dip. */
