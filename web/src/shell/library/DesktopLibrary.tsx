@@ -41,6 +41,7 @@ import { buildPeriodCards, buildRows, columnOf, type LibraryRow, verticalTarget 
 import { useLibrarySummary } from "./useLibrarySummary";
 import { useDeepLinkOpen } from "./useDeepLinkOpen";
 import { useLibraryAssets } from "./useLibraryAssets";
+import { useFullHeightGrid } from "./useFullHeightGrid";
 import { useLandOnPeriod, useOldestFirstScroll, useViewerIndex } from "./useOldestFirstScroll";
 import { InfoCards } from "../viewer/InfoCards";
 import { InfoRows, OriginalMissingNote } from "../viewer/InfoRows";
@@ -159,7 +160,7 @@ export default function DesktopLibrary({
   onCount,
   title = "Library",
   subtitle,
-  toolbarSlot,
+  toolbarSlots,
 }: {
   libraryId: number;
   isAdmin?: boolean;
@@ -184,7 +185,7 @@ export default function DesktopLibrary({
   title?: string;
   // Replaces the date range under the title (Search shows "N items").
   subtitle?: string;
-  toolbarSlot?: HTMLElement | null;
+  toolbarSlots?: { start: HTMLElement; center: HTMLElement; end: HTMLElement } | null;
 }) {
   const linkShared = useLibraryShared(libraryId);
   const [switchedView, setView] = useState<ViewKey>(initialView ?? "all");
@@ -285,7 +286,7 @@ export default function DesktopLibrary({
   // have no photo rows, so the virtualizer has nothing to do in those views.
   const summaryWanted = useRef(false);
   if (isPeriodView) summaryWanted.current = true;
-  const { summary, error: summaryError, retry: retrySummary } = useLibrarySummary(libraryId, summaryWanted.current && !album);
+  const { summary, error: summaryError, retry: retrySummary } = useLibrarySummary(libraryId, !album);
   const periodCards = useMemo(() => {
     if (!isPeriodView) return [];
     return summary ? buildPeriodCards(view === "years" ? summary.years : view === "months" ? summary.months : summary.days, view as "years" | "months" | "days") : [];
@@ -300,18 +301,38 @@ export default function DesktopLibrary({
       row.type === "header" ? HEADER_ROW_HEIGHT : row.type === "feature" ? featureRowHeight(containerWidth, cellSize, gap) : gridRowHeight(cellSize, gap),
     [containerWidth, cellSize, gap],
   );
+  // #601: the grid is as tall as the whole library; rows outside the loaded
+  // window are grey placeholders, and leaving the window loads a new one.
+  const { virtual, layout } = useFullHeightGrid({
+    enabled: oldestFirst && view === "all" && !isPeriodView,
+    scrollRef,
+    rows,
+    rowSize,
+    rowHeight: gridRowHeight(cellSize, gap),
+    columns,
+    total,
+    newerLeft,
+    itemCount: items.length,
+    buckets: summary?.days ?? null,
+    onJump: (day) => setAnchorKey(day),
+  });
   const rowVirtualizer = useVirtualizer({
-    count: rows.length,
+    count: layout.rowCount,
     getScrollElement: () => scrollRef.current,
-    estimateSize: (index) => rowSize(rows[index]),
+    estimateSize: layout.sizeOf,
     overscan: 6,
   });
+  // The cached sizes follow the layout: loaded rows move through the list.
+  useLayoutEffect(() => {
+    rowVirtualizer.measure();
+  }, [rowVirtualizer, layout]);
   const { scrollToEnd: scrollToLoadedEnd, glideOnNextEnd } = useOldestFirstScroll({
     scrollRef,
     rows,
     rowSize,
     ready: oldestFirst && !isPeriodView && containerWidth > 0,
     holdEnd: pendingMonthKey !== null,
+    fixedRows: virtual,
   });
   // The newest photos are past an anchored window: reload from the newest.
   const scrollToEnd = useCallback(
@@ -333,7 +354,8 @@ export default function DesktopLibrary({
 
   // Zoom anchor (#207): remember the item at the viewport's vertical centre
   // before a zoom change and scroll it back to the centre once the new rows exist.
-  const zoomAnchorRef = useRef<string | null>(null);
+  // Over a placeholder row there is no photo: its number from the oldest stands in.
+  const zoomAnchorRef = useRef<{ id: string } | { itemIndex: number } | null>(null);
   const changeZoom = useCallback(
     (next: number) => {
       if (next === zoomIndex) return;
@@ -341,15 +363,16 @@ export default function DesktopLibrary({
       const centre = (scroller?.scrollTop ?? 0) + (scroller?.clientHeight ?? 0) / 2;
       const centred = rowVirtualizer.getVirtualItems().find((v) => v.start <= centre && centre < v.end);
       let anchor: { items: { id: string }[] } | undefined;
-      for (let i = centred?.index ?? -1; i >= 0 && i < rows.length && !anchor; i++) {
+      for (let i = centred ? centred.index - layout.start : -1; i >= 0 && i < rows.length && !anchor; i++) {
         const row = rows[i];
         if (row.type !== "header") anchor = row;
       }
       const mid = anchor?.items[Math.floor(anchor.items.length / 2)];
-      zoomAnchorRef.current = mid?.id ?? null;
+      if (mid) zoomAnchorRef.current = { id: mid.id };
+      else zoomAnchorRef.current = virtual && centred ? { itemIndex: centred.index * columns + Math.floor(columns / 2) } : null;
       setZoomIndex(next);
     },
-    [zoomIndex, rowVirtualizer, rows],
+    [zoomIndex, rowVirtualizer, rows, layout.start, virtual, columns],
   );
   // #475: a size change settles in like Photos for Mac: the new layout
   // starts a little off-scale and faded, then eases to rest. The scale grows
@@ -392,11 +415,15 @@ export default function DesktopLibrary({
     );
   }, [zoomIndex]);
   useLayoutEffect(() => {
-    const id = zoomAnchorRef.current;
-    if (!id) return;
+    const anchor = zoomAnchorRef.current;
+    if (!anchor) return;
     zoomAnchorRef.current = null;
-    const rowIndex = rows.findIndex((row) => row.type !== "header" && row.items.some((item) => item.id === id));
-    if (rowIndex !== -1) rowVirtualizer.scrollToIndex(rowIndex, { align: "center" });
+    if ("itemIndex" in anchor) {
+      rowVirtualizer.scrollToIndex(Math.floor(anchor.itemIndex / columns), { align: "center" });
+      return;
+    }
+    const rowIndex = rows.findIndex((row) => row.type !== "header" && row.items.some((item) => item.id === anchor.id));
+    if (rowIndex !== -1) rowVirtualizer.scrollToIndex(layout.start + rowIndex, { align: "center" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zoomIndex]);
 
@@ -471,7 +498,9 @@ export default function DesktopLibrary({
     const dated: string[] = [];
     let headerInBand = false;
     for (const virtualRow of onScreen) {
-      const row = rows[virtualRow.index];
+      const row = rows[virtualRow.index - layout.start];
+      // A placeholder row has no date yet; the title keeps the last one (below).
+      if (!row) continue;
       if (row.type === "header") {
         if (virtualRow.start < scrollOffset + TITLE_BAND_PX) headerInBand = true;
         continue;
@@ -479,7 +508,7 @@ export default function DesktopLibrary({
       for (const item of row.items) if (item.date) dated.push(item.date);
     }
     return { dateRangeLabel: desktopTitle(view, dated), headerInBand };
-  }, [virtualRows, rows, scrollOffset, viewportHeight, view]);
+  }, [virtualRows, rows, scrollOffset, viewportHeight, view, layout.start]);
 
   // #480: while rows shift under a scroll (a page prepended, rows between
   // renders) the on-screen range can be briefly empty; unmounting the title
@@ -499,15 +528,19 @@ export default function DesktopLibrary({
     const top = scrollRef.current?.scrollTop;
     if (oldestFirst && top !== undefined && Math.abs((rowVirtualizer.scrollOffset ?? 0) - top) > 1) return;
     // Oldest first: the unloaded pages are above the first row.
-    if (oldestFirst ? virtualRows[0].index <= LOAD_MORE_ROW_MARGIN : last.index >= rows.length - 1 - LOAD_MORE_ROW_MARGIN) loadMore();
-  }, [virtualRows, rows.length, loading, done, loadMore, oldestFirst, pendingMonthKey, rowVirtualizer]);
+    // A viewport far from the window is for the jump to move, not for paging.
+    if (oldestFirst) {
+      if (virtualRows[0].index <= layout.start + LOAD_MORE_ROW_MARGIN && (!virtual || last.index >= layout.start - LOAD_MORE_ROW_MARGIN)) loadMore();
+    } else if (last.index >= rows.length - 1 - LOAD_MORE_ROW_MARGIN) loadMore();
+  }, [virtualRows, rows.length, loading, done, loadMore, oldestFirst, pendingMonthKey, rowVirtualizer, layout.start, virtual]);
 
   // An anchored window ends before the newest photos: load them on the way down.
   useEffect(() => {
     const last = virtualRows[virtualRows.length - 1];
     if (!hasNewer || !last || pendingMonthKey !== null) return;
-    if (last.index >= rows.length - 1 - LOAD_MORE_ROW_MARGIN) loadNewer();
-  }, [virtualRows, rows.length, hasNewer, loadNewer, pendingMonthKey]);
+    const end = layout.start + rows.length;
+    if (last.index >= end - 1 - LOAD_MORE_ROW_MARGIN && (!virtual || virtualRows[0].index <= end + LOAD_MORE_ROW_MARGIN)) loadNewer();
+  }, [virtualRows, rows.length, hasNewer, loadNewer, pendingMonthKey, layout.start, virtual]);
 
   // Tile views read the summary, not the photos: drop the anchor there so the
   // next visit to All Photos opens at the newest photos again.
@@ -535,8 +568,8 @@ export default function DesktopLibrary({
       return;
     }
     const rowIndex = rows.findIndex((row) => row.type !== "header" && row.items.some((item) => item.id === focusedId));
-    if (rowIndex !== -1) rowVirtualizer.scrollToIndex(rowIndex, { align: "auto" });
-  }, [focusedId, rows, rowVirtualizer]);
+    if (rowIndex !== -1) rowVirtualizer.scrollToIndex(layout.start + rowIndex, { align: "auto" });
+  }, [focusedId, rows, rowVirtualizer, layout.start]);
 
   const selectSingle = useCallback((id: string) => {
     setSelected(new Set([id]));
@@ -625,10 +658,10 @@ export default function DesktopLibrary({
     if (!pendingScrollId) return;
     const rowIndex = rows.findIndex((row) => row.type !== "header" && row.items.some((item) => item.id === pendingScrollId));
     if (rowIndex !== -1) {
-      rowVirtualizer.scrollToIndex(rowIndex, { align: "center" });
+      rowVirtualizer.scrollToIndex(layout.start + rowIndex, { align: "center" });
       setPendingScrollId(null);
     }
-  }, [pendingScrollId, rows, rowVirtualizer]);
+  }, [pendingScrollId, rows, rowVirtualizer, layout.start]);
 
   // Years/Months sit scrolled to the bottom (newest). The Library's photos
   // open there too (useOldestFirstScroll); newest-first lists start at the top.
@@ -644,12 +677,12 @@ export default function DesktopLibrary({
   const clearPendingMonth = useCallback(() => setPendingMonthKey(null), []);
   const scrollToRowStart = useCallback(
     (rowIndex: number) => {
-      rowVirtualizer.scrollToIndex(rowIndex, { align: "start" });
+      rowVirtualizer.scrollToIndex(layout.start + rowIndex, { align: "start" });
       // The virtualizer learns the offset from a scroll event, which comes after
       // the next paint: the title would show the old position for a frame.
       scrollRef.current?.dispatchEvent(new Event("scroll"));
     },
-    [rowVirtualizer],
+    [rowVirtualizer, layout.start],
   );
   useLandOnPeriod({
     key: pendingMonthKey,
@@ -1045,8 +1078,7 @@ export default function DesktopLibrary({
     anchorIdRef.current = null;
   }, []);
 
-  const controlsBar = (
-    <>
+  const barStart = (
       <div className="desktop-library__bar-left">
         <ZoomSlider
           min={0}
@@ -1068,7 +1100,9 @@ export default function DesktopLibrary({
           </button>
         </ZoomSlider>
       </div>
-        {fixedView === undefined && (
+  );
+  const barCenter = (
+        fixedView === undefined && (
         <div ref={segmentRef} role="tablist" aria-label="Library zoom" className="segmented-control">
           {DESKTOP_VIEWS.map((item) => (
             <button
@@ -1085,7 +1119,9 @@ export default function DesktopLibrary({
             </button>
           ))}
         </div>
-        )}
+        )
+  );
+  const barEnd = (
       <div className="desktop-library__bar-right">
         {/* No dead button: sharing needs a secure (https) context, so it is
             hidden where unavailable, like macOS toolbars omit unusable items. */}
@@ -1138,7 +1174,6 @@ export default function DesktopLibrary({
           </button>
         )}
       </div>
-    </>
   );
 
   // #370: in the Library root the title and date sit over the photos (Mac
@@ -1147,11 +1182,17 @@ export default function DesktopLibrary({
 
   return (
     <div className="desktop-library" data-testid="desktop-library">
-      {toolbarSlot ? (
-        createPortal(controlsBar, toolbarSlot)
+      {toolbarSlots ? (
+        <>
+          {createPortal(barStart, toolbarSlots.start)}
+          {createPortal(barCenter, toolbarSlots.center)}
+          {createPortal(barEnd, toolbarSlots.end)}
+        </>
       ) : (
         <div className="desktop-library__toolbar" data-testid="desktop-library-toolbar">
-          {controlsBar}
+          {barStart}
+          {barCenter}
+          {barEnd}
         </div>
       )}
       <div className="page-heading" data-testid="page-heading" data-overlay={overlayHeading || undefined}>
@@ -1244,7 +1285,7 @@ export default function DesktopLibrary({
         ) : (
           <div ref={gridBodyRef} data-testid="desktop-library-body" style={{ position: "relative", height: rowVirtualizer.getTotalSize(), width: "100%" }}>
             {virtualRows.map((virtualRow) => {
-              const row = rows[virtualRow.index];
+              const row = rows[virtualRow.index - layout.start];
               const style: CSSProperties = {
                 position: "absolute",
                 top: 0,
@@ -1253,6 +1294,21 @@ export default function DesktopLibrary({
                 height: virtualRow.size,
                 transform: `translateY(${virtualRow.start}px)`,
               };
+              if (!row) {
+                return (
+                  <div
+                    key={`p${virtualRow.index}`}
+                    style={{ ...style, display: "grid", gap, alignContent: "start", gridTemplateColumns: widths.length ? widths.map((w) => `${w}px`).join(" ") : `repeat(${columns}, 1fr)` }}
+                    className="desktop-library__row-placeholder"
+                    data-testid="placeholder-row"
+                    aria-hidden="true"
+                  >
+                    {Array.from({ length: columns }, (_, column) => (
+                      <div key={column} className="library-placeholder-cell" style={{ height: cellSize }} />
+                    ))}
+                  </div>
+                );
+              }
               if (row.type === "header") {
                 return (
                   <div key={row.key} style={style} className="desktop-library__row-header">
@@ -1345,7 +1401,7 @@ export default function DesktopLibrary({
           onClose={() => setViewerIndex(null)}
           revealItem={(id) => {
             const row = rows.findIndex((r) => r.type !== "header" && r.items.some((cell) => cell.id === id));
-            if (row !== -1) rowVirtualizer.scrollToIndex(row, { align: "auto" });
+            if (row !== -1) rowVirtualizer.scrollToIndex(layout.start + row, { align: "auto" });
           }}
         />
       )}

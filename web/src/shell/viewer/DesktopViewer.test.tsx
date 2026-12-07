@@ -923,3 +923,123 @@ describe("Back clears the sidebar toggle (#403)", () => {
     expect(css).toMatch(/\n\.sidebar-toggle \{[^}]*top:\s*12px/);
   });
 });
+
+describe("DesktopViewer two-finger swipe (#602)", () => {
+  // Fingers down reads as negative deltaY (macOS natural scrolling).
+  let clock = 1000;
+  beforeEach(() => {
+    clock = 1000;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  function setup() {
+    mockDetail({ a1: makeDetail("a1") });
+    const onClose = vi.fn();
+    const { container } = render(
+      <DesktopViewer libraryId={1} items={[makeItem("a1", { width: 1000, height: 1000 })]} index={0} onIndexChange={() => {}} onClose={onClose} />,
+    );
+    const stage = screen.getByTestId("desktop-viewer-stage");
+    const still = container.querySelector(".viewer-still") as HTMLElement;
+    clock += 500; // past the quiet gap, so the first swipe counts
+    return { stage, still, onClose };
+  }
+  function swipe(stage: HTMLElement, deltas: Array<[number, number]>) {
+    for (const [dx, dy] of deltas) {
+      clock += 16;
+      fireEvent.wheel(stage, { deltaX: dx, deltaY: dy });
+    }
+  }
+  const settle = () => act(() => void vi.advanceTimersByTime(200));
+
+  it("closes on a long swipe down and follows the fingers meanwhile", () => {
+    const { stage, still, onClose } = setup();
+    swipe(stage, [[0, -30], [0, -30]]);
+    expect(still.style.transform).toContain("translate(0px, 60px)");
+    expect(onClose).not.toHaveBeenCalled();
+    swipe(stage, [[0, -30], [0, -30]]);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    // The momentum tail does not close it twice.
+    swipe(stage, [[0, -50], [0, -50]]);
+    settle();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes on a quick flick under the distance, and snaps back from a short slow swipe", () => {
+    const { stage, still, onClose } = setup();
+    swipe(stage, [[0, -20], [0, -20], [0, -20]]);
+    settle();
+    expect(onClose).toHaveBeenCalledTimes(1); // 60 px in 48 ms: fast enough
+    expect(still.style.transform).toContain("translate(0px, 0px)");
+    clock += 500;
+    swipe(stage, [[0, -4]]);
+    clock += 100;
+    swipe(stage, [[0, -4]]);
+    clock += 100;
+    swipe(stage, [[0, -4]]);
+    settle();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(still.style.transform).toContain("translate(0px, 0px)");
+  });
+
+  it("snaps back and does not close on a short swipe", () => {
+    const { stage, still, onClose } = setup();
+    swipe(stage, [[0, -3], [0, -3]]);
+    clock += 100;
+    swipe(stage, [[0, -20]]);
+    expect(still.style.transform).toContain("translate(0px, 26px)");
+    settle();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(still.style.transform).toContain("translate(0px, 0px)");
+  });
+
+  it("ignores a horizontal swipe and an upward one", () => {
+    const { stage, still, onClose } = setup();
+    swipe(stage, [[-40, -10], [-40, -30], [-40, -60]]);
+    expect(still.style.transform).toContain("translate(0px, 0px)");
+    settle();
+    clock += 500;
+    swipe(stage, [[0, 60], [0, 60], [0, 60]]);
+    settle();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("ignores momentum left over from before the viewer opened", () => {
+    mockDetail({ a1: makeDetail("a1") });
+    const onClose = vi.fn();
+    render(<DesktopViewer libraryId={1} items={[makeItem("a1")]} index={0} onIndexChange={() => {}} onClose={onClose} />);
+    const stage = screen.getByTestId("desktop-viewer-stage");
+    swipe(stage, [[0, -60], [0, -60], [0, -60]]);
+    settle();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("pans, clamped, and never closes when zoomed in", async () => {
+    const { stage, still, onClose } = setup();
+    fireEvent.doubleClick(still);
+    expect(still.style.transform).toContain("scale(2.5)");
+    swipe(stage, [[0, -80], [0, -80], [0, -80], [0, -80]]);
+    settle();
+    const y = Number(/translate\(-?[\d.]+px, (-?[\d.]+)px/.exec(still.style.transform)?.[1]);
+    expect(y).toBeGreaterThan(0);
+    expect(still.style.transform).toContain("scale(2.5)");
+    swipe(stage, [[0, -9000]]);
+    const clamped = Number(/translate\(-?[\d.]+px, (-?[\d.]+)px/.exec(still.style.transform)?.[1]);
+    swipe(stage, [[0, -9000]]);
+    expect(still.style.transform).toContain(`${clamped}px`);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("leaves ctrl+wheel to the pinch zoom", () => {
+    const { stage, still, onClose } = setup();
+    fireEvent.wheel(stage, { deltaY: -10_000, ctrlKey: true });
+    swipe(stage, []);
+    settle();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(still.style.transform).toContain("translate(0px, 0px)");
+  });
+});
