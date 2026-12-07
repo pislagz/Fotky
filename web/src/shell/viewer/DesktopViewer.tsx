@@ -278,7 +278,7 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
     st.timer = window.setTimeout(() => {
       st.timer = null;
       if (st.spent || viewRef.current.scale > 1) return;
-      const dismiss = g.wheelFitDismisses({ dx: st.dx, dy: st.dy }, g.velocityOf(st.samples).y);
+      const dismiss = g.wheelFitDismisses({ dx: st.dx, dy: st.dy }, g.wheelVelocityY(st.samples));
       st.spent = true;
       setAnimating(!prefersReducedMotion() && !dismiss);
       setView(g.FIT);
