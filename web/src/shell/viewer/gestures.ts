@@ -244,6 +244,18 @@ export function fitDragOutcome(delta: { dx: number; dy: number }, box: Size): "p
   return null;
 }
 
+// #602: a two-finger trackpad swipe at fit is a drag by other means: the same
+// look (fitDragView) and the same close threshold (shouldDismiss), but it only
+// ever dismisses, so a sideways swipe leaves the photo alone.
+export const WHEEL_GESTURE_GAP_MS = 120; // no wheel event for this long = fingers off
+export function wheelFitView(delta: { dx: number; dy: number }): View {
+  return lockAxis(delta.dx, delta.dy) === "horizontal" ? FIT : fitDragView(delta);
+}
+
+export function wheelFitDismisses(delta: { dx: number; dy: number }, velocityY: number): boolean {
+  return lockAxis(delta.dx, delta.dy) === "vertical" && shouldDismiss(delta.dy, velocityY);
+}
+
 // Wheel zoom: ctrl+wheel deltaY (trackpad pinch) to a scale factor.
 export function wheelScale(scale: number, deltaY: number): number {
   return clampZoom(scale * Math.exp(-deltaY * 0.01));
