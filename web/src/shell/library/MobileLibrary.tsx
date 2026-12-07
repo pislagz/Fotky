@@ -19,6 +19,8 @@ import FilterMenu from "./FilterMenu";
 import { useLibraryFilter } from "./useLibraryFilter";
 import { useDeepLinkOpen } from "./useDeepLinkOpen";
 import { useLibraryAssets } from "./useLibraryAssets";
+import { useFullHeightGrid } from "./useFullHeightGrid";
+import { bucketAtIndex } from "./fullHeight";
 import { useLandOnPeriod, useOldestFirstScroll, useViewerIndex } from "./useOldestFirstScroll";
 import { useLibrarySummary } from "./useLibrarySummary";
 import { anchoredScrollTop, assetIdAtPoint, findRowIndexByAsset, type PinchAnchor } from "./pinchAnchor";
@@ -123,8 +125,10 @@ export default function MobileLibrary({
     const viewportY = point.clientY - rect.top;
     const y = element.scrollTop + viewportY;
     const row = rowVirtualizer.getVirtualItems().find((r) => r.start <= y && y < r.start + r.size);
-    const assetId = assetIdAtPoint(row ? rows[row.index] : undefined, point.clientX - rect.left, cellSize + MOBILE_GRID_GAP);
+    const assetId = assetIdAtPoint(row ? rows[row.index - layout.start] : undefined, point.clientX - rect.left, cellSize + MOBILE_GRID_GAP);
     if (row && assetId) pinchAnchor.current = { assetId, rowFraction: (y - row.start) / row.size, viewportY };
+    // A grey placeholder under the fingers: keep the photo number instead.
+    else if (row && virtual) pinchAnchor.current = { itemIndex: row.index * columns + Math.min(columns - 1, Math.max(0, Math.floor((point.clientX - rect.left) / (cellSize + MOBILE_GRID_GAP)))), rowFraction: (y - row.start) / row.size, viewportY };
   }
 
   // Pinch and the zoom buttons share this: move `steps` levels along
@@ -135,7 +139,8 @@ export default function MobileLibrary({
     rememberAnchor(point);
     if (!isTileView && next.view !== "all") {
       // Zooming out to Months: land on the month of the photo under the point.
-      const date = items.find((item) => item.id === pinchAnchor.current?.assetId)?.date;
+      const anchorId = pinchAnchor.current && "assetId" in pinchAnchor.current ? pinchAnchor.current.assetId : null;
+      const date = items.find((item) => item.id === anchorId)?.date;
       setPendingScrollKey(date ? date.slice(0, 7) : null);
     } else if (isTileView) {
       // Out of Years/Months/Days: no photo under the fingers, so start at the newest.
@@ -418,13 +423,33 @@ export default function MobileLibrary({
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
   }, []);
+  // #601: the grid is as tall as the whole library; rows outside the loaded
+  // window are grey placeholders, and leaving the window loads a new one.
+  const { virtual, layout } = useFullHeightGrid({
+    enabled: oldestFirst && view === "all" && !isTileView,
+    scrollRef,
+    rows,
+    rowSize,
+    rowHeight: cellSize + MOBILE_GRID_GAP,
+    columns,
+    total,
+    newerLeft,
+    itemCount: items.length,
+    buckets: summary?.days ?? null,
+    inset: isTileView ? 0 : topInset,
+    onJump: setAnchorDay,
+  });
   const rowVirtualizer = useVirtualizer({
     paddingStart: isTileView ? 0 : topInset,
-    count: rows.length,
+    count: layout.rowCount,
     getScrollElement: () => scrollRef.current,
-    estimateSize: (index) => rowSize(rows[index]),
+    estimateSize: layout.sizeOf,
     overscan: 6,
   });
+  // The cached sizes follow the layout: loaded rows move through the list.
+  useLayoutEffect(() => {
+    rowVirtualizer.measure();
+  }, [rowVirtualizer, layout]);
   const { scrollToEnd: scrollToLoadedEnd, glideOnNextEnd } = useOldestFirstScroll({
     scrollRef,
     rows,
@@ -432,6 +457,7 @@ export default function MobileLibrary({
     ready: oldestFirst && !isTileView && containerWidth > 0,
     holdEnd: pendingDayKey !== null,
     savedTop: lastTop,
+    fixedRows: virtual,
   });
   // The newest photos are past an anchored window: reload from the newest.
   const scrollToEnd = useCallback(
@@ -515,13 +541,11 @@ export default function MobileLibrary({
       // virtualizer converge on it over several frames; its offset follows from
       // the scroll event, sent now because it would come after the next paint
       // and the title would show the old position for a frame.
-      let top = topInset;
-      for (let i = 0; i < rowIndex; i++) top += rowSize(rows[i]);
-      element.scrollTop = top;
+      element.scrollTop = layout.offsetOf(layout.start + rowIndex);
       element.dispatchEvent(new Event("scroll"));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rows, topInset, cellSize],
+    [layout],
   );
   useLandOnPeriod({
     key: pendingDayKey,
@@ -538,10 +562,10 @@ export default function MobileLibrary({
     if (!revealId) return;
     const row = findRowIndexByAsset(rows, revealId);
     if (row !== -1) {
-      rowVirtualizer.scrollToIndex(row, { align: "center" });
+      rowVirtualizer.scrollToIndex(layout.start + row, { align: "center" });
       setRevealId(null);
     }
-  }, [revealId, rows, rowVirtualizer]);
+  }, [revealId, rows, rowVirtualizer, layout.start]);
 
   // The virtualizer caches row sizes per index and `estimateSize` is not part
   // of its memo key, so a resize left the old heights (black gaps between
@@ -570,8 +594,14 @@ export default function MobileLibrary({
   // topmost row actually scrolled to, found by scroll offset instead.
   const scrollOffset = rowVirtualizer.scrollOffset ?? 0;
   const topmostRow = virtualRows.find((row) => row.start + row.size > scrollOffset) ?? virtualRows[0];
-  const topRow = topmostRow ? rows[topmostRow.index] : undefined;
-  const topDate = topRow && (topRow.type === "grid" || topRow.type === "feature") ? topRow.items[0]?.date : undefined;
+  const topRow = topmostRow ? rows[topmostRow.index - layout.start] : undefined;
+  // Over a placeholder the title still follows the scroll, from the counts.
+  const topDate =
+    topRow && (topRow.type === "grid" || topRow.type === "feature")
+      ? topRow.items[0]?.date
+      : topmostRow && virtual && summary && total !== null
+        ? bucketAtIndex(summary.days, total, topmostRow.index * columns)
+        : undefined;
   const { subtitle: pinnedSubtitle, pill: pinnedPill } = phoneTitle(columns, topDate || undefined);
 
   useEffect(() => {
@@ -585,23 +615,28 @@ export default function MobileLibrary({
     // would read the old top rows as "near the top".
     const top = scrollRef.current?.scrollTop;
     if (oldestFirst && top !== undefined && Math.abs((rowVirtualizer.scrollOffset ?? 0) - top) > 1) return;
-    // Oldest first: the unloaded pages are above the first row.
-    if (oldestFirst ? virtualRows[0].index <= LOAD_MORE_ROW_MARGIN : last.index >= rows.length - 1 - LOAD_MORE_ROW_MARGIN) loadMore();
-  }, [isTileView, active, virtualRows, rows.length, loading, done, loadMore, oldestFirst, pendingDayKey, rowVirtualizer]);
+    // Oldest first: the unloaded pages are above the first row. A viewport far
+    // from the window is for the jump to move, not for paging.
+    if (oldestFirst) {
+      if (virtualRows[0].index <= layout.start + LOAD_MORE_ROW_MARGIN && (!virtual || last.index >= layout.start - LOAD_MORE_ROW_MARGIN)) loadMore();
+    } else if (last.index >= rows.length - 1 - LOAD_MORE_ROW_MARGIN) loadMore();
+  }, [isTileView, active, virtualRows, rows.length, loading, done, loadMore, oldestFirst, pendingDayKey, rowVirtualizer, layout.start, virtual]);
 
   // An anchored window ends before the newest photos: load them on the way down.
   useEffect(() => {
     const last = virtualRows[virtualRows.length - 1];
     if (isTileView || !hasNewer || !last || pendingDayKey !== null) return;
-    if (last.index >= rows.length - 1 - LOAD_MORE_ROW_MARGIN) loadNewer();
-  }, [isTileView, virtualRows, rows.length, hasNewer, loadNewer, pendingDayKey]);
+    const end = layout.start + rows.length;
+    if (last.index >= end - 1 - LOAD_MORE_ROW_MARGIN && (!virtual || virtualRows[0].index <= end + LOAD_MORE_ROW_MARGIN)) loadNewer();
+  }, [isTileView, virtualRows, rows.length, hasNewer, loadNewer, pendingDayKey, layout.start, virtual]);
 
   useLayoutEffect(() => {
     const anchor = pinchAnchor.current;
     pinchAnchor.current = null;
     const element = scrollRef.current;
     if (!anchor || !element) return;
-    const index = findRowIndexByAsset(rows, anchor.assetId);
+    const found = "assetId" in anchor ? findRowIndexByAsset(rows, anchor.assetId) : -1;
+    const index = "assetId" in anchor ? (found === -1 ? -1 : layout.start + found) : Math.floor(anchor.itemIndex / columns);
     const measured = rowVirtualizer.measurementsCache[index];
     if (index === -1 || !measured) return;
     const top = anchoredScrollTop(anchor, measured.start, measured.size, rowVirtualizer.getTotalSize(), element.clientHeight);
@@ -764,15 +799,24 @@ export default function MobileLibrary({
         ) : (
           <div style={{ position: "relative", height: rowVirtualizer.getTotalSize(), width: "100%" }}>
             {virtualRows.map((virtualRow) => {
-              const row = rows[virtualRow.index];
+              const row = rows[virtualRow.index - layout.start];
               const style: CSSProperties = {
                 position: "absolute",
                 top: 0,
                 left: 0,
                 width: "100%",
-                height: row.type === "header" ? virtualRow.size : virtualRow.size - MOBILE_GRID_GAP,
+                height: row?.type === "header" ? virtualRow.size : virtualRow.size - MOBILE_GRID_GAP,
                 transform: `translateY(${virtualRow.start}px)`,
               };
+              if (!row) {
+                return (
+                  <div key={`p${virtualRow.index}`} style={{ ...style, display: "flex", gap: MOBILE_GRID_GAP }} className="mobile-library__row-placeholder" data-testid="placeholder-row" aria-hidden="true">
+                    {Array.from({ length: columns }, (_, column) => (
+                      <div key={column} className="library-placeholder-cell" style={{ width: cellSize, height: "100%" }} />
+                    ))}
+                  </div>
+                );
+              }
               if (row.type === "header") {
                 // The pinned overlay above already shows the topmost
                 // group's label; rendering it again here would duplicate
@@ -874,7 +918,7 @@ export default function MobileLibrary({
           fromOtherView={!!album}
           revealItem={(id) => {
             const row = findRowIndexByAsset(rows, id);
-            if (row !== -1) rowVirtualizer.scrollToIndex(row, { align: "auto" });
+            if (row !== -1) rowVirtualizer.scrollToIndex(layout.start + row, { align: "auto" });
           }}
         />
       )}

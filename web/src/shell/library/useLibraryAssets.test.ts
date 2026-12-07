@@ -130,3 +130,47 @@ describe("useLibraryAssets anchored to a date (#481)", () => {
     expect(calls.filter((url) => url.includes("direction=newer"))).toHaveLength(2);
   });
 });
+
+describe("useLibraryAssets (#601)", () => {
+  it("aborts the request in flight when the anchor moves, and keeps only the last window", async () => {
+    const signals = new Map<string, AbortSignal | undefined>();
+    mockFetch((url, init) => {
+      signals.set(url, init?.signal ?? undefined);
+      // never answers for the first anchor: it must be aborted, not awaited
+      if (url.includes("to=2020-01-01")) return new Promise<never>(() => {}) as never;
+      return { items: [makeItem("b1")], next_cursor: null, total: 1000, newer_total: 0 };
+    });
+    const { result, rerender } = renderHook(({ to }) => useLibraryAssets(1, to), { initialProps: { to: "2020-01-01" as string | null } });
+    await waitFor(() => expect([...signals.keys()].some((url) => url.includes("to=2020-01-01"))).toBe(true));
+    const first = [...signals.entries()].find(([url]) => url.includes("to=2020-01-01"))?.[1];
+    expect(first?.aborted).toBe(false);
+
+    rerender({ to: "2021-06-01" });
+    await waitFor(() => expect(result.current.items.map((item) => item.id)).toEqual(["b1"]));
+    expect(first?.aborted).toBe(true);
+    expect(result.current.error).toBe(false);
+  });
+
+  it("keeps the total while the window moves, so the grid keeps its height", async () => {
+    mockFetch((url) =>
+      url.includes("to=")
+        ? { items: [makeItem("w")], next_cursor: null, total: 400, newer_total: 600 }
+        : { items: [makeItem("n")], next_cursor: null, total: 1000 },
+    );
+    const { result, rerender } = renderHook(({ to }) => useLibraryAssets(1, to), { initialProps: { to: null as string | null } });
+    await waitFor(() => expect(result.current.total).toBe(1000));
+    rerender({ to: "2021-06-01" });
+    expect(result.current.items).toEqual([]);
+    expect(result.current.total).toBe(1000);
+    await waitFor(() => expect(result.current.items.map((item) => item.id)).toEqual(["w"]));
+    expect(result.current.total).toBe(1000);
+  });
+
+  it("drops the total when the filter changes", async () => {
+    mockFetch((url) => (url.includes("favorite=true") ? new Promise<never>(() => {}) as never : { items: [makeItem("n")], next_cursor: null, total: 1000 }));
+    const { result, rerender } = renderHook(({ filter }) => useLibraryAssets(1, null, filter), { initialProps: { filter: "all" as "all" | "favorites" } });
+    await waitFor(() => expect(result.current.total).toBe(1000));
+    rerender({ filter: "favorites" });
+    expect(result.current.total).toBeNull();
+  });
+});
