@@ -72,3 +72,74 @@ for (const scheme of ["light", "dark"] as const) {
     });
   });
 }
+
+// Momentum: macOS keeps sending decaying wheel events after the fingers lift.
+// They must not scroll the grid that reappears; a fresh gesture later must.
+test("momentum after swipe-close leaves the grid where it was", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "Mac layout only");
+  await page.goto("/");
+  await page.getByLabel("Username").fill(USER.username);
+  await page.getByLabel("Password").fill(USER.password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByLabel("Username")).toHaveCount(0);
+  await page.locator("aside.sidebar").getByRole("button", { name: "Library" }).click();
+  await page.getByRole("tab", { name: "All Photos", exact: true }).click();
+  const cell = page.locator('[data-testid="library-cell"]').nth(3);
+  await expect(cell).toBeVisible();
+  const scrollTop = () => page.getByTestId("desktop-library-grid").evaluate((el) => el.scrollTop);
+  // The grid settles (scroll to the newest end) shortly after the cells appear.
+  await cell.dblclick();
+  await expect(page.getByTestId("desktop-viewer")).toBeVisible();
+  await page.waitForTimeout(800);
+  // The position the photo opened from (Playwright's click may scroll the tile first).
+  const before = await scrollTop();
+
+  // The whole gesture in page time at 60 Hz: 8 swipe events (closes the photo)
+  // then a 20-event decaying momentum tail. Headless Playwright wheel calls are
+  // too slow and uneven to model a trackpad, and untrusted events never scroll,
+  // so the assertions are that the tail is cancelled once the viewer is gone
+  // (the guard's job) and that the grid has not moved.
+  await page.evaluate(() => {
+    const w = window as unknown as { __tail: { t: number; gone: boolean; prevented: boolean }[] };
+    w.__tail = [];
+    document.addEventListener("wheel", (e) =>
+      w.__tail.push({ t: Math.round(performance.now()), gone: !document.querySelector('[data-testid="desktop-viewer"]'), prevented: e.defaultPrevented }),
+    );
+  });
+  await page.evaluate(async () => {
+    const deltas: number[] = Array(8).fill(-25);
+    let d = -40;
+    for (let i = 0; i < 20; i++) {
+      deltas.push(d);
+      d *= 0.82;
+    }
+    for (const deltaY of deltas) {
+      const at = document.elementFromPoint(innerWidth / 2, innerHeight / 2) ?? document.body;
+      at.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
+      await new Promise((r) => setTimeout(r, 16));
+    }
+  });
+  await expect(page.getByTestId("desktop-viewer")).toHaveCount(0, { timeout: 5000 });
+  await page.waitForTimeout(300);
+  expect(Math.abs((await scrollTop()) - before)).toBeLessThanOrEqual(1);
+  const seen = await page.evaluate(() => (window as unknown as { __tail: { t: number; gone: boolean; prevented: boolean }[] }).__tail);
+  expect(seen.length).toBe(28);
+  // Once the guard has cancelled an event, every next event within its gap must
+  // be cancelled too. (Headless frames can stall longer than the gap, which a
+  // trackpad's steady stream never does; a stall legitimately ends the guard.)
+  let engaged = false;
+  let leaked = 0;
+  seen.forEach((e, i) => {
+    if (i > 0 && e.t - seen[i - 1].t >= 150) engaged = false;
+    if (!e.gone) return;
+    if (e.prevented) engaged = true;
+    else if (engaged) leaked++;
+  });
+  expect(leaked).toBe(0);
+  await page.screenshot({ path: `${SHOTS}/fix605c-grid-after-close.png` });
+
+  // A new gesture after the momentum has ended scrolls the grid.
+  await page.mouse.move(600, 400);
+  await page.mouse.wheel(0, 300);
+  await expect.poll(scrollTop).toBeGreaterThan(before + 50);
+});

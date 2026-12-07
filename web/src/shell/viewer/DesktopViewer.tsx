@@ -1,3 +1,4 @@
+import { suppressWheelMomentum } from "./wheelMomentumGuard";
 import { flowBusy } from "../export/exportModel";
 import { type CSSProperties, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { AssetListItem } from "../../api";
@@ -282,7 +283,10 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
       st.spent = true;
       setAnimating(!prefersReducedMotion() && !dismiss);
       setView(g.FIT);
-      if (dismiss) onClose();
+      if (dismiss) {
+        suppressWheelMomentum();
+        onClose();
+      }
     }, g.WHEEL_GESTURE_GAP_MS);
     const { box, fit } = geometry();
     if (viewRef.current.scale > 1) {
@@ -304,6 +308,7 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
       if (st.timer !== null) window.clearTimeout(st.timer);
       st.timer = null;
       st.spent = true;
+      suppressWheelMomentum();
       onClose();
     }
   };
