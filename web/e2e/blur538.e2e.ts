@@ -1,0 +1,209 @@
+import { type Page, expect, test } from "@playwright/test";
+import { mkdirSync } from "node:fs";
+
+// #538 (fix539d): NO backdrop-filter anywhere in the phone top area; the only thing behind
+// the grid header is a dark top-to-transparent gradient. Real iPhone WebKit diffused header
+// text next to any blur layer, so the blur is gone rather than tuned.
+const USER = { username: "demo-user", password: "demo-user-pass-1" };
+const ADMIN = { username: "demo-admin", password: "demo-admin-pass-1" };
+const OUT = process.env.SHOTS_DIR ?? "e2e/screenshots/fix539";
+
+test.use({ viewport: { width: 393, height: 852 } });
+test.beforeEach(({}, info) => {
+  test.skip(info.project.name !== "iphone", "iPhone viewport only");
+  mkdirSync(OUT, { recursive: true });
+});
+
+async function signIn(page: Page, who = USER, path = "/") {
+  await page.goto(path);
+  await page.getByLabel("Username").fill(who.username);
+  await page.getByLabel("Password").fill(who.password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+}
+
+async function openLibrary(page: Page) {
+  await signIn(page);
+  await expect(page.locator(".tab-bar")).toBeVisible({ timeout: 20000 });
+  await page.locator(".tab-bar").getByRole("button", { name: "Library" }).click();
+  await page.getByRole("tab", { name: "All Photos" }).click();
+}
+
+async function scrollGrid(page: Page) {
+  const scroller = page.locator(".mobile-library__scroll:visible").first();
+  await expect(async () => {
+    await scroller.evaluate((el) => (el.scrollTop = Math.max(0, el.scrollHeight / 2)));
+    await page.waitForTimeout(300);
+    expect(await scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(100);
+  }).toPass({ timeout: 10000 });
+  await page.waitForTimeout(500);
+}
+
+// Computed style: the elements matched by `selectors`, their ancestors and descendants have
+// no backdrop-filter, no filter and no text-shadow blur above 2px; and no visible element
+// anywhere in the top 160px (outside the tab bar / selection bar) has a backdrop-filter.
+async function expectNoBlurInTop(page: Page, selectors: string[]) {
+  const bad = await page.evaluate((sels) => {
+    const out: string[] = [];
+    const bf = (n: Element) => {
+      const cs = getComputedStyle(n);
+      return cs.backdropFilter || cs.getPropertyValue("-webkit-backdrop-filter") || "none";
+    };
+    const name = (n: Element) => `${n.tagName.toLowerCase()}.${(n as HTMLElement).className}`;
+    for (const sel of sels) {
+      for (const el of document.querySelectorAll(sel)) {
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height) continue;
+        const chain: Element[] = [el, ...el.querySelectorAll("*")];
+        for (let n = el.parentElement; n && n !== document.documentElement; n = n.parentElement) chain.push(n);
+        for (const n of chain) {
+          if (bf(n) !== "none") out.push(`${sel}: backdrop-filter on ${name(n)}`);
+          const cs = getComputedStyle(n);
+          if (cs.filter !== "none") out.push(`${sel}: filter on ${name(n)}`);
+          const blurPx = [...cs.textShadow.matchAll(/(-?[\d.]+)px (-?[\d.]+)px ([\d.]+)px/g)].map((m) => Number(m[3]));
+          if (blurPx.some((b) => b > 2)) out.push(`${sel}: text-shadow ${cs.textShadow} on ${name(n)}`);
+        }
+      }
+    }
+    for (const n of document.querySelectorAll("*")) {
+      if (bf(n) === "none") continue;
+      const r = n.getBoundingClientRect();
+      if (!r.width || !r.height || r.top >= 160) continue;
+      if (n.closest(".tab-bar, .mobile-library__select-bar, .mobile-viewer__bottombar, .mobile-viewer__bar-bg--bottom")) continue;
+      out.push(`top-area element with backdrop-filter: ${name(n)}`);
+    }
+    return out;
+  }, selectors);
+  expect(bad).toEqual([]);
+}
+
+// Playwright cannot emulate display-mode, so check the shipped rule through the CSSOM and apply
+// its declarations by hand to prove a tap at y=5 still reaches the app.
+async function expectRemoveBlurStrip(page: Page) {
+  const info = await page.evaluate(() => {
+    const el = document.querySelector("body > .remove-blur");
+    let rule: CSSStyleRule | null = null;
+    for (const sheet of document.styleSheets) {
+      for (const r of sheet.cssRules) {
+        if (r instanceof CSSMediaRule && r.conditionText.includes("display-mode: standalone")) {
+          for (const inner of r.cssRules) {
+            if (inner instanceof CSSStyleRule && inner.selectorText === ".remove-blur") rule = inner;
+          }
+        }
+      }
+    }
+    return {
+      exists: !!el,
+      insideRoot: !!el?.closest("#root"),
+      pointerEvents: rule?.style.pointerEvents,
+      height: rule?.style.height,
+      position: rule?.style.position,
+      clip: rule?.style.getPropertyValue("background-clip") || rule?.style.getPropertyValue("-webkit-background-clip"),
+      visibleInTab: el ? getComputedStyle(el).position : null,
+    };
+  });
+  expect(info).toMatchObject({ exists: true, insideRoot: false, pointerEvents: "none", height: "11px", position: "fixed" });
+  expect(info.clip).toBe("text");
+  expect(info.visibleInTab).toBe("static"); // rule inactive outside standalone: nothing overlays the page
+  const top = await page.evaluate(() => {
+    const el = document.querySelector(".remove-blur") as HTMLElement;
+    el.style.cssText = "position:fixed;inset:0 0 auto;height:11px;z-index:2147483647;pointer-events:none;background:#fff";
+    const hit = document.elementFromPoint(196, 5);
+    el.removeAttribute("style");
+    return { hitStrip: hit === el, hit: hit?.tagName ?? null };
+  });
+  expect(top.hitStrip).toBe(false);
+  expect(top.hit).not.toBeNull();
+}
+
+const shot = (page: Page, name: string, scheme: string) => page.screenshot({ path: `${OUT}/fix539e-${name}-${scheme}.png` });
+
+for (const scheme of ["light", "dark"] as const) {
+  test.describe(scheme, () => {
+    test.use({ colorScheme: scheme });
+
+    test("Library grid: dark fade, no blur on header, its ancestors or buttons", async ({ page }) => {
+      await openLibrary(page);
+      await scrollGrid(page);
+      await shot(page, "library-grid", scheme);
+      await expectRemoveBlurStrip(page);
+      await expectNoBlurInTop(page, [
+        ".mobile-library__top-bar",
+        ".mobile-library__large-title",
+        ".mobile-library__subtitle",
+        ".mobile-library__top-actions button",
+        ".mobile-library__select-button",
+        ".filter-menu__button",
+      ]);
+      expect(await page.locator(".top-blur").count()).toBe(0);
+      const fade = await page.evaluate(() => {
+        const t = document.querySelector(".top-tint") as HTMLElement;
+        const bar = document.querySelector(".mobile-library__top-bar") as HTMLElement;
+        const cs = getComputedStyle(t);
+        return {
+          image: cs.backgroundImage,
+          top: t.getBoundingClientRect().top,
+          bottom: t.getBoundingClientRect().bottom,
+          barBottom: bar.getBoundingClientRect().bottom,
+          z: Number(cs.zIndex),
+          barZ: Number(getComputedStyle(bar).zIndex),
+        };
+      });
+      expect(fade.image).toContain("linear-gradient");
+      expect(fade.top).toBeLessThanOrEqual(0);
+      expect(fade.bottom).toBeGreaterThan(fade.barBottom);
+      expect(fade.z).toBeLessThan(fade.barZ);
+      // The header buttons keep a solid translucent fill (not transparent, not glass).
+      const fill = await page.locator(".mobile-library__select-button").first().evaluate((e) => getComputedStyle(e).backgroundColor);
+      expect(fill).toMatch(scheme === "dark" ? /rgba\(28, 28, 30, 0\.72\)/ : /rgba\(242, 242, 247, 0\.78\)/);
+    });
+
+    test("Albums large title bar has no blur", async ({ page }) => {
+      await signIn(page);
+      await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Albums" }).click();
+      await expect(page.locator(".large-title-screen").first()).toBeVisible();
+      await page.waitForTimeout(600);
+      await shot(page, "albums", scheme);
+      await expectNoBlurInTop(page, [".large-title-bar", ".large-title-bar__bg", ".large-title-screen__title"]);
+      const scroll = page.getByTestId("large-title-scroll");
+      await scroll.evaluate((el) => (el.scrollTop = Math.min(el.scrollHeight - el.clientHeight, 200)));
+      await page.waitForTimeout(500);
+      await expectNoBlurInTop(page, [".large-title-bar", ".large-title-bar__bg", ".large-title-bar__title"]);
+    });
+
+    test("Album grid (pushed) back button and title have no blur", async ({ page }) => {
+      await signIn(page);
+      await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Albums" }).click();
+      const tile = page.locator(".album-card").first();
+      await expect(tile).toBeVisible({ timeout: 15000 });
+      await tile.click();
+      await expect(page.locator(".mobile-library__top-bar--nav")).toBeVisible();
+      await page.waitForTimeout(600);
+      await expectNoBlurInTop(page, [".mobile-library__top-bar--nav", ".mobile-library__back"]);
+    });
+
+    test("admin People top nav has no blur", async ({ page }) => {
+      await signIn(page, ADMIN, "/admin");
+      await expect(page.getByRole("navigation", { name: "Admin sections" })).toBeVisible({ timeout: 20000 });
+      await page.evaluate(() => (window.location.hash = "people"));
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await page.waitForTimeout(400);
+      await shot(page, "admin-people", scheme);
+      await expectRemoveBlurStrip(page);
+      await expectNoBlurInTop(page, [".admin-nav", ".admin-nav button", ".admin-main h1"]);
+    });
+
+    test("viewer top bar and Info sheet have no blur", async ({ page }) => {
+      await openLibrary(page);
+      await page.locator(".mobile-library__scroll:visible img").first().click();
+      await expect(page.locator(".mobile-viewer__topbar")).toBeVisible();
+      await page.waitForTimeout(800);
+      await shot(page, "viewer", scheme);
+      await expectNoBlurInTop(page, [".mobile-viewer__topbar", ".mobile-viewer__topbar .mobile-viewer__icon-button"]);
+      await page.getByRole("button", { name: "Info", exact: true }).click();
+      await expect(page.getByTestId("viewer-info-sheet")).toBeVisible();
+      await page.waitForTimeout(800);
+      await shot(page, "info", scheme);
+      await expectNoBlurInTop(page, [".mobile-viewer__topbar", '[data-testid="viewer-info-sheet"]']);
+    });
+  });
+}
