@@ -1,3 +1,19 @@
 html {
   background: Canvas;
 }
+
+/* #538: iOS 27 standalone PWAs get a WebKit-made progressive blur under the status bar that
+   diffuses header text. A fixed top element whose background is clipped to (absent) text makes
+   WebKit drop that overlay. Paints nothing, never takes taps. The -webkit- line is required. */
+@media (display-mode: standalone) {
+  .remove-blur {
+    position: fixed;
+    inset: 0 0 auto;
+    height: 11px;
+    z-index: 2147483647;
+    pointer-events: none;
+    background-color: #fff;
+    -webkit-background-clip: text;
+    background-clip: text;
+  }
+}

@@ -76,7 +76,46 @@ async function expectNoBlurInTop(page: Page, selectors: string[]) {
   expect(bad).toEqual([]);
 }
 
-const shot = (page: Page, name: string, scheme: string) => page.screenshot({ path: `${OUT}/fix539d-${name}-${scheme}.png` });
+// Playwright cannot emulate display-mode, so check the shipped rule through the CSSOM and apply
+// its declarations by hand to prove a tap at y=5 still reaches the app.
+async function expectRemoveBlurStrip(page: Page) {
+  const info = await page.evaluate(() => {
+    const el = document.querySelector("body > .remove-blur");
+    let rule: CSSStyleRule | null = null;
+    for (const sheet of document.styleSheets) {
+      for (const r of sheet.cssRules) {
+        if (r instanceof CSSMediaRule && r.conditionText.includes("display-mode: standalone")) {
+          for (const inner of r.cssRules) {
+            if (inner instanceof CSSStyleRule && inner.selectorText === ".remove-blur") rule = inner;
+          }
+        }
+      }
+    }
+    return {
+      exists: !!el,
+      insideRoot: !!el?.closest("#root"),
+      pointerEvents: rule?.style.pointerEvents,
+      height: rule?.style.height,
+      position: rule?.style.position,
+      clip: rule?.style.getPropertyValue("background-clip") || rule?.style.getPropertyValue("-webkit-background-clip"),
+      visibleInTab: el ? getComputedStyle(el).position : null,
+    };
+  });
+  expect(info).toMatchObject({ exists: true, insideRoot: false, pointerEvents: "none", height: "11px", position: "fixed" });
+  expect(info.clip).toBe("text");
+  expect(info.visibleInTab).toBe("static"); // rule inactive outside standalone: nothing overlays the page
+  const top = await page.evaluate(() => {
+    const el = document.querySelector(".remove-blur") as HTMLElement;
+    el.style.cssText = "position:fixed;inset:0 0 auto;height:11px;z-index:2147483647;pointer-events:none;background:#fff";
+    const hit = document.elementFromPoint(196, 5);
+    el.removeAttribute("style");
+    return { hitStrip: hit === el, hit: hit?.tagName ?? null };
+  });
+  expect(top.hitStrip).toBe(false);
+  expect(top.hit).not.toBeNull();
+}
+
+const shot = (page: Page, name: string, scheme: string) => page.screenshot({ path: `${OUT}/fix539e-${name}-${scheme}.png` });
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(scheme, () => {
@@ -86,6 +125,7 @@ for (const scheme of ["light", "dark"] as const) {
       await openLibrary(page);
       await scrollGrid(page);
       await shot(page, "library-grid", scheme);
+      await expectRemoveBlurStrip(page);
       await expectNoBlurInTop(page, [
         ".mobile-library__top-bar",
         ".mobile-library__large-title",
@@ -148,6 +188,7 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       await page.waitForTimeout(400);
       await shot(page, "admin-people", scheme);
+      await expectRemoveBlurStrip(page);
       await expectNoBlurInTop(page, [".admin-nav", ".admin-nav button", ".admin-main h1"]);
     });
 
