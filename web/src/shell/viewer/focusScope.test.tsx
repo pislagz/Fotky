@@ -134,4 +134,11 @@ describe("data-scope-keep (#403)", () => {
     release();
     expect(document.getElementById("other")).not.toHaveAttribute("inert");
   });
+
+  it("keeps a whole sidebar (nav and footer) live (#598)", () => {
+    document.body.innerHTML = `<div id="shell"><aside id="side" data-scope-keep><nav id="nav"><button id="link"></button></nav><div id="foot"></div></aside><div id="main"><div id="overlay"></div></div></div>`;
+    const release = makeOutsideInert(document.getElementById("overlay")!);
+    for (const id of ["side", "nav", "link", "foot"]) expect(document.getElementById(id)).not.toHaveAttribute("inert");
+    release();
+  });
 });
