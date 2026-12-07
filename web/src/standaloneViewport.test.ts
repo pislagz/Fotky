@@ -18,7 +18,11 @@ describe("standalone viewport", () => {
   it("covers the notch and home indicator area", () => {
     expect(html).toMatch(/name="viewport"[^>]*viewport-fit=cover/);
     expect(html).toMatch(/apple-mobile-web-app-capable" content="yes"/);
-    expect(html).toMatch(/apple-mobile-web-app-status-bar-style" content="black-translucent"/);
+    // #538: `default` gives a solid system bar; black-translucent made iOS 27 blur the header.
+    expect(html).toMatch(/apple-mobile-web-app-status-bar-style" content="default"/);
+    expect(html).not.toMatch(/black-translucent/);
+    expect(html).toMatch(/name="theme-color" content="#000000" media="\(prefers-color-scheme: dark\)"/);
+    expect(html).toMatch(/name="theme-color" content="#ffffff" media="\(prefers-color-scheme: light\)"/);
   });
 
   it("pins the mobile shell to the viewport edges, not 100dvh", () => {

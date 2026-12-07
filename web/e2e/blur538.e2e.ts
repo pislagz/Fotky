@@ -115,11 +115,98 @@ async function expectRemoveBlurStrip(page: Page) {
   expect(top.hit).not.toBeNull();
 }
 
-const shot = (page: Page, name: string, scheme: string) => page.screenshot({ path: `${OUT}/fix539e-${name}-${scheme}.png` });
+const shot = (page: Page, name: string, scheme: string) => page.screenshot({ path: `${OUT}/fix539f-${name}-${scheme}.png` });
+
+// #538 (fix539f): status-bar-style is `default`, so the system bar is solid and the app's
+// first row of pixels must be one flat colour (nothing scrolls under the clock). Samples
+// y=0 across the width of a screenshot; every sample must be identical (alpha 255).
+async function expectSolidTop(page: Page, expected?: string) {
+  const buf = await page.screenshot({ clip: { x: 0, y: 0, width: 393, height: 2 } });
+  const px = await page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width;
+    c.height = img.height;
+    const g = c.getContext("2d")!;
+    g.drawImage(img, 0, 0);
+    const out: string[] = [];
+    for (let x = 0; x < img.width; x += Math.floor(img.width / 12)) {
+      for (const y of [0, 1]) out.push(Array.from(g.getImageData(x, y, 1, 1).data).join(","));
+    }
+    return out;
+  }, buf.toString("base64"));
+  // Header-button shadows may tint a couple of px at the very top by a few levels; a photo or a
+  // gradient would differ by far more. Tolerance 4 per channel.
+  const rgb = px.map((p) => p.split(",").map(Number));
+  const ref = expected ? expected.split(",").map(Number) : rgb[0];
+  for (const c of rgb) c.forEach((v, i) => expect(Math.abs(v - ref[i]), px.join(" | ")).toBeLessThanOrEqual(4));
+}
+
+const SOLID = { dark: "0,0,0,255", light: "255,255,255,255" } as const;
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(scheme, () => {
     test.use({ colorScheme: scheme });
+
+    test("status bar meta: default style, theme-color follows the page", async ({ page }) => {
+      await signIn(page);
+      await expect(page.locator(".tab-bar")).toBeVisible({ timeout: 20000 });
+      const meta = await page.evaluate(() => ({
+        style: document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.getAttribute("content"),
+        active: [...document.querySelectorAll('meta[name="theme-color"]')]
+          .filter((m) => !m.getAttribute("media") || matchMedia(m.getAttribute("media")!).matches)
+          .map((m) => m.getAttribute("content")),
+        html: getComputedStyle(document.documentElement).backgroundColor,
+        overscroll: getComputedStyle(document.documentElement).overscrollBehaviorY,
+      }));
+      expect(meta.style).toBe("default");
+      expect(meta.active).toEqual([scheme === "dark" ? "#000000" : "#ffffff"]);
+      expect(meta.html).toBe(scheme === "dark" ? "rgb(0, 0, 0)" : "rgb(255, 255, 255)");
+      expect(meta.overscroll).toBe("none");
+    });
+
+    test("Library grid top is solid and header buttons take taps", async ({ page }) => {
+      await openLibrary(page);
+      await page.waitForTimeout(500);
+      await expectSolidTop(page, SOLID[scheme]);
+      await page.locator(".filter-menu__button").first().click();
+      await expect(page.getByRole("menu").first()).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("menu")).toHaveCount(0);
+      const before = await page.locator(".mobile-library__select-button").first().textContent();
+      await page.locator(".mobile-library__select-button").first().click();
+      await expect(page.locator(".mobile-library__select-button").first()).not.toHaveText(before ?? "");
+    });
+
+    test("Albums, admin People and viewer tops are solid; back button takes taps", async ({ page }) => {
+      await signIn(page);
+      await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Albums" }).click();
+      await expect(page.locator(".large-title-screen").first()).toBeVisible();
+      await page.waitForTimeout(600);
+      await expectSolidTop(page);
+      const tile = page.locator(".album-card").first();
+      await tile.click();
+      await expect(page.locator(".mobile-library__top-bar--nav")).toBeVisible();
+      await page.locator(".mobile-library__back").click();
+      await expect(page.locator(".large-title-screen").first()).toBeVisible();
+      await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Library" }).click();
+      await page.getByRole("tab", { name: "All Photos" }).click();
+      await page.locator(".mobile-library__scroll:visible img").first().click();
+      await expect(page.locator(".mobile-viewer__topbar")).toBeVisible();
+      await page.waitForTimeout(800);
+      await expectSolidTop(page);
+    });
+
+    test("admin People top is solid", async ({ page }) => {
+      await signIn(page, ADMIN, "/admin");
+      await expect(page.getByRole("navigation", { name: "Admin sections" })).toBeVisible({ timeout: 20000 });
+      await page.evaluate(() => (window.location.hash = "people"));
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await page.waitForTimeout(400);
+      await expectSolidTop(page);
+    });
 
     test("Library grid: dark fade, no blur on header, its ancestors or buttons", async ({ page }) => {
       await openLibrary(page);
