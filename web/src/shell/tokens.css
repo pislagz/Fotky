@@ -284,7 +284,7 @@
   --shadow-check: 0 0 2px rgba(0, 0, 0, 0.4);
   /* Round and pill buttons floating over photos (iPhone Library header, #212),
      and the text on them. */
-  --glass-button: rgba(255, 255, 255, 0.55);
+  --glass-button: rgba(242, 242, 247, 0.78);
   --color-on-glass: #000;
   --color-dim-light: rgba(0, 0, 0, 0.25);
   /* #234 backdrops: the material one sits behind desktop modals, the plain dim
@@ -418,7 +418,7 @@
 
     --backdrop-material: rgba(10, 10, 10, 0.8);
     --backdrop-dim: rgba(10, 10, 20, 0.6);
-    --glass-button: rgba(60, 60, 67, 0.45);
+    --glass-button: rgba(28, 28, 30, 0.72);
     --color-on-glass: #fff;
 
     --color-dim-light: rgba(0, 0, 0, 0.5);
