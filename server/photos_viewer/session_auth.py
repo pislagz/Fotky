@@ -1174,6 +1174,21 @@ def _normalize_username(value: object) -> object:
 Username = Annotated[
     str, BeforeValidator(_normalize_username), Field(min_length=1, max_length=64)
 ]
+
+
+def _normalize_display_name(value: object) -> object:
+    """#555: trimmed, no control characters; "" means "not set"."""
+    if not isinstance(value, str):
+        return value
+    value = " ".join(value.split())
+    if any(not ch.isprintable() for ch in value):
+        raise ValueError("display name contains invalid characters")
+    return value
+
+
+DisplayName = Annotated[
+    str, BeforeValidator(_normalize_display_name), Field(max_length=64)
+]
 Password = Annotated[str, Field(min_length=12, max_length=1024)]
 # Login must not apply the 12-character minimum: a short wrong password has
 # to go through the same lockout accounting and Argon2 verify as any other

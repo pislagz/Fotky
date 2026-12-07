@@ -13,16 +13,17 @@ import {
 import { describeError, switchLabel, useAccessToggle } from "../sharing";
 import { Footer, GroupedList, Row } from "../ui/GroupedList";
 import SavedStatus, { useSaveStatus } from "../ui/SavedStatus";
+import PlainSelect from "../ui/PlainSelect";
 import SkeletonRow from "../ui/SkeletonRow";
 import Switch from "../ui/Switch";
 import { formatWhen } from "../ui/format";
-import { AddPersonSheet, ChangePasswordSheet,
+import { AddPersonSheet, ChangePasswordSheet, DisplayNameSheet,
   RemovePasswordSheet, DeleteUserSheet, InviteSheet, RoleSheet } from "./PeopleSheets";
 
 type SheetState =
   | { kind: "add" }
   | { kind: "invite" }
-  | { kind: "role" | "password" | "removePassword" | "delete"; username: string }
+  | { kind: "role" | "password" | "removePassword" | "delete" | "displayName"; username: string }
   | null;
 
 const ROLE_NAME = { admin: "Administrator", user: "Person" } as const;
@@ -115,7 +116,7 @@ export default function PeopleScreen({
           <button type="button" className="admin-btn admin-back" onClick={() => onSelect(null)}>
             ‹ People
           </button>
-          <h1>{user.username}</h1>
+          <h1>{user.display_name || user.username}</h1>
           {error && <p role="alert">{error}</p>}
           {access.error && <p role="alert">{access.error}</p>}
           <DetailView
@@ -134,6 +135,7 @@ export default function PeopleScreen({
       {sheet?.kind === "role" && sheetUser && (
         <RoleSheet user={sheetUser} isSelf={sheetUser.username === currentUsername} onClose={closeSheet} onDone={done} />
       )}
+      {sheet?.kind === "displayName" && sheetUser && <DisplayNameSheet user={sheetUser} onClose={closeSheet} onDone={done} />}
       {sheet?.kind === "password" && sheetUser && <ChangePasswordSheet user={sheetUser} onClose={closeSheet} onDone={done} />}
       {sheet?.kind === "removePassword" && sheetUser && (
         <RemovePasswordSheet user={sheetUser} onClose={closeSheet} onDone={done} />
@@ -188,7 +190,7 @@ function ListView({
               key={u.id}
               label={
                 <>
-                  {u.username}
+                  {u.display_name || u.username}
                   {u.username === currentUsername && <span className="admin-tag">You</span>}
                 </>
               }
@@ -285,6 +287,49 @@ function ShowOnProfilesRow({ user, onChanged }: { user: UserResponse; onChanged:
   );
 }
 
+// #553: the library the app opens for this person. Only libraries they can
+// see are offered; with just one it is automatic.
+function DefaultLibraryRow({
+  user,
+  libraries,
+  onChanged,
+}: {
+  user: UserResponse;
+  libraries: { id: number; display_name: string }[];
+  onChanged: () => void;
+}) {
+  const { state, error, run } = useSaveStatus();
+  if (libraries.length === 0) return null;
+  if (libraries.length === 1) {
+    return <Row label="Default library" value={libraries[0].display_name} detail="Their only library, so it opens automatically." />;
+  }
+  return (
+    <Row
+      label="Default library"
+      detail="Opens when they start the app or come back after a while."
+      control={
+        <>
+          <PlainSelect
+            aria-label={`Default library for ${user.username}`}
+            value={user.default_library_id ?? libraries[0].id}
+            onChange={async (event) => {
+              const id = Number(event.target.value);
+              if (await run(() => updateUser(user.username, { default_library_id: id }))) onChanged();
+            }}
+          >
+            {libraries.map((library) => (
+              <option key={library.id} value={library.id}>
+                {library.display_name}
+              </option>
+            ))}
+          </PlainSelect>
+          <SavedStatus state={state} message={error} />
+        </>
+      }
+    />
+  );
+}
+
 function DetailView({
   matrix,
   user,
@@ -298,7 +343,7 @@ function DetailView({
   isSelf: boolean;
   access: ReturnType<typeof useAccessToggle>;
   onChanged: () => void;
-  onSheet: (kind: "role" | "password" | "removePassword" | "delete") => void;
+  onSheet: (kind: "role" | "password" | "removePassword" | "delete" | "displayName") => void;
 }) {
   const assigned = matrix.assignments[String(user.id)] ?? [];
   const [unlocked, setUnlocked] = useState(false);
@@ -310,7 +355,8 @@ function DetailView({
       <GroupedList
         footer="An administrator can change everything in this panel. An administrator still has to share a library with themselves to see its photos."
       >
-        <Row label="Name" value={user.username} />
+        <Row label="Username" value={user.username} />
+        <Row label="Display name" value={user.display_name || "Not set"} onClick={() => onSheet("displayName")} />
         <Row
           label={
             <>
@@ -350,6 +396,16 @@ function DetailView({
           })
         )}
       </GroupedList>
+
+      {assigned.length > 0 && (
+        <GroupedList>
+          <DefaultLibraryRow
+            user={user}
+            libraries={matrix.libraries.filter((library) => assigned.includes(library.id))}
+            onChanged={onChanged}
+          />
+        </GroupedList>
+      )}
 
       <GroupedList>
         <Row
