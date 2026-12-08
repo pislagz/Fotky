@@ -172,6 +172,23 @@ describe("close", () => {
     expect(from.transform).toBe("translate(10px, 150px) scale(0.9)");
   });
 
+  // #602: the Mac Viewer drags its media, not the stage, so the stage is at
+  // rest when measured: the landing frame must not depend on the drag frame.
+  it("lands on the same frame whatever drag it starts from when the stage is at rest", () => {
+    addTile("a", rect(20, 40, 100, 100));
+    render(<Harness id="a" />);
+    act(() => finish());
+    const keyframes = () => stageAnimation()!.keyframes as { transform: string; clipPath: string }[];
+    calls.length = 0;
+    act(() => void zoom(undefined, { stageAtRest: true }));
+    const rest = keyframes();
+    calls.length = 0;
+    act(() => void zoom({ dx: 0, dy: 90, scale: 0.8, clip: { top: 0, right: 0, bottom: 0, left: 0 } }, { stageAtRest: true }));
+    const dragged = keyframes();
+    expect(dragged[0].transform).toBe("translate(0px, 90px) scale(0.8)");
+    expect(dragged[1]).toEqual(rest[1]);
+  });
+
   it("returns null without a tile so useDismiss plays its fade", () => {
     vi.useFakeTimers();
     render(<Harness id="a" />);
