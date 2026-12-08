@@ -81,11 +81,13 @@ async function expectNoBlurInTop(page: Page, selectors: string[]) {
 // hand to prove the strip is opaque in the theme colour and a tap at y=5 still reaches the app.
 async function expectOpaqueStrip(page: Page, scheme: string, standalone: boolean) {
   const info = await page.evaluate(() => {
-    const el = document.querySelector("body > .remove-blur") as HTMLElement | null;
+    const el = document.querySelector("body > .status-strip") as HTMLElement | null;
     let rule: CSSStyleRule | null = null;
+    let blurRule: CSSStyleRule | null = null;
     for (const sheet of document.styleSheets) {
       for (const r of sheet.cssRules) {
-        if (r instanceof CSSStyleRule && r.selectorText === "html.is-standalone .remove-blur") rule = r;
+        if (r instanceof CSSStyleRule && r.selectorText === "html.is-standalone .status-strip") rule = r;
+        if (r instanceof CSSStyleRule && r.selectorText === "html.is-standalone .remove-blur") blurRule = r;
       }
     }
     return {
@@ -96,6 +98,10 @@ async function expectOpaqueStrip(page: Page, scheme: string, standalone: boolean
       bg: rule?.style.backgroundColor,
       clip: rule?.style.getPropertyValue("background-clip"),
       position: el ? getComputedStyle(el).position : null,
+      blurClip: blurRule?.style.getPropertyValue("background-clip"),
+      blurWebkitClip: blurRule?.style.getPropertyValue("-webkit-background-clip"),
+      blurPointer: blurRule?.style.pointerEvents,
+      blurExists: !!document.querySelector("body > .remove-blur"),
     };
   });
   expect(info).toMatchObject({ exists: true, insideRoot: false, pointerEvents: "none" });
@@ -103,9 +109,12 @@ async function expectOpaqueStrip(page: Page, scheme: string, standalone: boolean
   expect(info.bg).toContain("--color-bg");
   expect(info.clip).toBe("");
   expect(info.position).toBe(standalone ? "fixed" : "static");
+  // The anti-blur element (clipped to absent text) stays alongside the opaque strip.
+  expect(info).toMatchObject({ blurExists: true, blurClip: "text", blurPointer: "none" });
+  expect(info.blurWebkitClip).toBe("text");
   if (!standalone) return;
   const r = await page.evaluate(() => {
-    const el = document.querySelector(".remove-blur") as HTMLElement;
+    const el = document.querySelector(".status-strip") as HTMLElement;
     el.style.height = "47px"; // what env(safe-area-inset-top) is on a notched iPhone
     const cs = getComputedStyle(el);
     const hit = document.elementFromPoint(196, 5);
@@ -113,7 +122,7 @@ async function expectOpaqueStrip(page: Page, scheme: string, standalone: boolean
   });
   expect(r.bg).toBe(scheme === "dark" ? "rgb(0, 0, 0)" : "rgb(255, 255, 255)");
   expect(r.hitStrip).toBe(false);
-  await page.evaluate(() => ((document.querySelector(".remove-blur") as HTMLElement).style.height = ""));
+  await page.evaluate(() => ((document.querySelector(".status-strip") as HTMLElement).style.height = ""));
 }
 
 const shot = (page: Page, name: string, scheme: string) => page.screenshot({ path: `${OUT}/fix539f-${name}-${scheme}.png` });
@@ -348,15 +357,15 @@ for (const scheme of ["light", "dark"] as const) {
       // Emulate the 47px notch inset Chromium lacks: layout offset + strip height.
       await page.evaluate(() => {
         document.documentElement.style.setProperty("--safe-top", "47px");
-        (document.querySelector(".remove-blur") as HTMLElement).style.height = "47px";
+        (document.querySelector(".status-strip") as HTMLElement).style.height = "47px";
       });
       await page.waitForTimeout(400);
-      await page.screenshot({ path: `${OUT}/fix539h-standalone-${scheme}-library-top.png`, clip: { x: 0, y: 0, width: 393, height: 300 } });
+      await page.screenshot({ path: `${OUT}/fix539i-standalone-${scheme}-library-top.png`, clip: { x: 0, y: 0, width: 393, height: 300 } });
       await expectSolidTop(page, SOLID[scheme]);
       await expectColumn(page, SOLID[scheme], scheme);
       await page.evaluate(() => {
         document.documentElement.style.removeProperty("--safe-top");
-        (document.querySelector(".remove-blur") as HTMLElement).style.height = "";
+        (document.querySelector(".status-strip") as HTMLElement).style.height = "";
       });
       const geo = await page.evaluate(() => {
         const r = document.querySelector(".tab-bar")!.getBoundingClientRect();
@@ -390,7 +399,7 @@ test.describe("browser (not standalone) is unchanged", () => {
     await page.waitForTimeout(500);
     const info = await page.evaluate(() => {
       const bar = document.querySelector(".mobile-library__top-bar") as HTMLElement;
-      const strip = document.querySelector(".remove-blur") as HTMLElement;
+      const strip = document.querySelector(".status-strip") as HTMLElement;
       return {
         cls: document.documentElement.classList.contains("is-standalone"),
         stripPos: getComputedStyle(strip).position,
@@ -433,7 +442,7 @@ test.describe("?sb=1 diagnostic overlay", () => {
     await page.goto("/?sb=1");
     const box = page.locator(".sb-diag");
     await expect(box).toBeVisible();
-    for (const k of ["standalone: true", "prefers-color-scheme: dark", "app theme: dark", "status-bar-style: black-translucent", "safe-area-top: ", "innerHeight/screen.height: "])
+    for (const k of ["standalone: true", "prefers-color-scheme: dark", "app theme: dark", "status-bar-style: black-translucent", "anti-blur: text", "safe-area-top: ", "innerHeight/screen.height: "])
       await expect(box).toContainText(k);
     const r = await box.evaluate((e) => ({ b: e.getBoundingClientRect().bottom, tab: document.querySelector(".tab-bar")!.getBoundingClientRect().top }));
     expect(r.b).toBeLessThanOrEqual(r.tab + 1);
