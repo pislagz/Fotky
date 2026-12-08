@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 // #601 follow-up: no desktop "Library" band flash, and the
 // same photos staying in view when the grid's width changes.
 const USER = { username: "demo-user", password: "demo-user-pass-1" };
-const SHOTS = process.env.SHOTS_DIR ?? "e2e/screenshots/fix608";
+const SHOTS = process.env.SHOTS_DIR ?? "e2e/screenshots/fix608d";
 
 async function signIn(page: Page) {
   await page.goto("/");
@@ -164,4 +164,26 @@ test("desktop: Library screenshot, unchanged by the phone scroller work (#601)",
   await expect(page.getByRole("tab", { name: "All Photos", exact: true })).toBeVisible();
   await page.waitForTimeout(700);
   await page.screenshot({ path: `${SHOTS}/fix608c-mac-library.png` });
+});
+
+test("desktop: the scrollbar ends clear of the window's bottom resize edge; phone is unchanged (#601)", async ({ page }, info) => {
+  await signIn(page);
+  test.skip(!["desktop", "iphone"].includes(info.project.name), "desktop and iphone only");
+  const phone = info.project.name === "iphone";
+  const scroller = page.locator(phone ? '[data-testid="library-scroll"]' : '[data-testid="desktop-library-grid"]');
+  if (!phone) await expect(page.getByRole("tab", { name: "All Photos", exact: true })).toBeVisible();
+  await scroller.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect.poll(() => scroller.locator("[data-asset-id]").count(), { timeout: 8000 }).toBeGreaterThan(3);
+  const decoded = () => scroller.evaluate((el) => [...el.querySelectorAll<HTMLImageElement>("img")].filter((i) => i.complete && i.naturalWidth > 0).length);
+  await expect.poll(decoded, { timeout: 25000 }).toBeGreaterThan(3);
+  await page.waitForTimeout(700);
+  const gap = await scroller.evaluate((el) => window.innerHeight - el.getBoundingClientRect().bottom);
+  if (phone) expect(gap).toBe(0);
+  else {
+    expect(gap).toBeGreaterThanOrEqual(8);
+    expect(gap).toBeLessThanOrEqual(16);
+  }
+  await page.screenshot({ path: `${SHOTS}/fix608d-${phone ? "iphone-library" : "mac-library-end"}.png` });
 });
