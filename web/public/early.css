@@ -2,17 +2,41 @@ html {
   background: Canvas;
 }
 
-/* #538: iOS 27 standalone PWAs get a WebKit-made progressive blur under the status bar that
-   diffuses header text. A fixed top element whose background is clipped to (absent) text makes
-   WebKit drop that overlay. Paints nothing, never takes taps. The -webkit- line is required. */
-/* Gated on the class early.js sets for the installed app, so Safari tabs never get it. */
+/* #538: installed app only (html.is-standalone, set by early.js). index.html asks for
+   `black-translucent`, so the page extends under the status bar and iOS 27 blurs whatever
+   scrolls there. This OPAQUE strip fills the safe-area inset in the theme colour above all
+   content, so nothing is drawn under the clock and there is nothing to blur. Headers start
+   below it (they pad by --safe-top). Never takes taps. Safari tabs never get it. */
 html.is-standalone .remove-blur {
   position: fixed;
   inset: 0 0 auto;
-  height: 11px;
+  height: env(safe-area-inset-top, 0px);
   z-index: 2147483647;
   pointer-events: none;
-  background-color: #fff;
-  -webkit-background-clip: text;
-  background-clip: text;
+  background-color: var(--color-bg, Canvas);
+}
+
+/* ?sb=1 diagnostic (early.js). Hidden otherwise: the element is only created on request. */
+.sb-diag {
+  position: fixed;
+  left: 8px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 96px);
+  z-index: 2147483647;
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font: 11px/1.35 ui-monospace, monospace;
+  white-space: pre;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+}
+
+.sb-diag__probe {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: env(safe-area-inset-top, 0px);
+  visibility: hidden;
 }

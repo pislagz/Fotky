@@ -76,11 +76,12 @@ async function expectNoBlurInTop(page: Page, selectors: string[]) {
   expect(bad).toEqual([]);
 }
 
-// The shipped rule is gated on html.is-standalone (set by early.js); check it through the CSSOM and apply
-// its declarations by hand to prove a tap at y=5 still reaches the app.
-async function expectRemoveBlurStrip(page: Page) {
+// The shipped strip rule is gated on html.is-standalone (set by early.js). Chromium has no
+// safe-area inset, so the check reads the rule through the CSSOM, then applies a 47px inset by
+// hand to prove the strip is opaque in the theme colour and a tap at y=5 still reaches the app.
+async function expectOpaqueStrip(page: Page, scheme: string, standalone: boolean) {
   const info = await page.evaluate(() => {
-    const el = document.querySelector("body > .remove-blur");
+    const el = document.querySelector("body > .remove-blur") as HTMLElement | null;
     let rule: CSSStyleRule | null = null;
     for (const sheet of document.styleSheets) {
       for (const r of sheet.cssRules) {
@@ -92,23 +93,27 @@ async function expectRemoveBlurStrip(page: Page) {
       insideRoot: !!el?.closest("#root"),
       pointerEvents: rule?.style.pointerEvents,
       height: rule?.style.height,
-      position: rule?.style.position,
-      clip: rule?.style.getPropertyValue("background-clip") || rule?.style.getPropertyValue("-webkit-background-clip"),
-      visibleInTab: el ? getComputedStyle(el).position : null,
+      bg: rule?.style.backgroundColor,
+      clip: rule?.style.getPropertyValue("background-clip"),
+      position: el ? getComputedStyle(el).position : null,
     };
   });
-  expect(info).toMatchObject({ exists: true, insideRoot: false, pointerEvents: "none", height: "11px", position: "fixed" });
-  expect(info.clip).toBe("text");
-  expect(info.visibleInTab).toBe("static"); // rule inactive outside standalone: nothing overlays the page
-  const top = await page.evaluate(() => {
+  expect(info).toMatchObject({ exists: true, insideRoot: false, pointerEvents: "none" });
+  expect(info.height).toContain("safe-area-inset-top");
+  expect(info.bg).toContain("--color-bg");
+  expect(info.clip).toBe("");
+  expect(info.position).toBe(standalone ? "fixed" : "static");
+  if (!standalone) return;
+  const r = await page.evaluate(() => {
     const el = document.querySelector(".remove-blur") as HTMLElement;
-    el.style.cssText = "position:fixed;inset:0 0 auto;height:11px;z-index:2147483647;pointer-events:none;background:#fff";
+    el.style.height = "47px"; // what env(safe-area-inset-top) is on a notched iPhone
+    const cs = getComputedStyle(el);
     const hit = document.elementFromPoint(196, 5);
-    el.removeAttribute("style");
-    return { hitStrip: hit === el, hit: hit?.tagName ?? null };
+    return { bg: cs.backgroundColor, z: cs.zIndex, hitStrip: hit === el };
   });
-  expect(top.hitStrip).toBe(false);
-  expect(top.hit).not.toBeNull();
+  expect(r.bg).toBe(scheme === "dark" ? "rgb(0, 0, 0)" : "rgb(255, 255, 255)");
+  expect(r.hitStrip).toBe(false);
+  await page.evaluate(() => ((document.querySelector(".remove-blur") as HTMLElement).style.height = ""));
 }
 
 const shot = (page: Page, name: string, scheme: string) => page.screenshot({ path: `${OUT}/fix539f-${name}-${scheme}.png` });
@@ -144,13 +149,37 @@ async function expectSolidTop(page: Page, expected?: string) {
   for (const c of rgb) c.forEach((v, i) => expect(Math.abs(v - ref[i]), px.join(" | ")).toBeLessThanOrEqual(4));
 }
 
+// Left-edge column, in screenshot pixels: rows inside the 47px strip are the flat theme colour;
+// the rows just below it (header / grid) must not be the old black cap line in light mode.
+async function expectColumn(page: Page, expected: string, scheme: string) {
+  const buf = await page.screenshot({ clip: { x: 0, y: 0, width: 4, height: 70 } });
+  const px = await page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width;
+    c.height = img.height;
+    const g = c.getContext("2d")!;
+    g.drawImage(img, 0, 0);
+    return { scale: img.height / 70, rows: Array.from({ length: img.height }, (_, y) => Array.from(g.getImageData(1, y, 1, 1).data)) };
+  }, buf.toString("base64"));
+  const ref = expected.split(",").map(Number);
+  const stripRows = Math.floor(47 * px.scale) - 1;
+  px.rows.slice(0, stripRows).forEach((p, y) => p.forEach((v, i) => expect(Math.abs(v - ref[i]), `strip y=${y} ${p}`).toBeLessThanOrEqual(4)));
+  if (scheme === "light") {
+    // just below the strip: anything but a black line
+    for (const p of px.rows.slice(stripRows + 2, stripRows + 2 + Math.ceil(6 * px.scale))) expect(p[0] + p[1] + p[2], `below strip ${p}`).toBeGreaterThan(60);
+  }
+}
+
 const SOLID = { dark: "0,0,0,255", light: "255,255,255,255" } as const;
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(scheme, () => {
     test.use({ colorScheme: scheme });
 
-    test("status bar meta: default style, theme-color follows the page", async ({ page }) => {
+    test("status bar meta is static, theme-color follows the page", async ({ page }) => {
       await signIn(page);
       await expect(page.locator(".tab-bar")).toBeVisible({ timeout: 20000 });
       const meta = await page.evaluate(() => ({
@@ -161,7 +190,7 @@ for (const scheme of ["light", "dark"] as const) {
         html: getComputedStyle(document.documentElement).backgroundColor,
         overscroll: getComputedStyle(document.documentElement).overscrollBehaviorY,
       }));
-      expect(meta.style).toBe("default");
+      expect(meta.style).toBe("black-translucent");
       expect(meta.active).toEqual([scheme === "dark" ? "#000000" : "#ffffff"]);
       expect(meta.html).toBe(scheme === "dark" ? "rgb(0, 0, 0)" : "rgb(255, 255, 255)");
       expect(meta.overscroll).toBe("none");
@@ -212,7 +241,7 @@ for (const scheme of ["light", "dark"] as const) {
       await openLibrary(page);
       await scrollGrid(page);
       await shot(page, "library-grid", scheme);
-      await expectRemoveBlurStrip(page);
+      await expectOpaqueStrip(page, scheme, false);
       await expectNoBlurInTop(page, [
         ".mobile-library__top-bar",
         ".mobile-library__large-title",
@@ -275,7 +304,7 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       await page.waitForTimeout(400);
       await shot(page, "admin-people", scheme);
-      await expectRemoveBlurStrip(page);
+      await expectOpaqueStrip(page, scheme, false);
       await expectNoBlurInTop(page, [".admin-nav", ".admin-nav button", ".admin-main h1"]);
     });
 
@@ -307,14 +336,28 @@ for (const scheme of ["light", "dark"] as const) {
       const info = await page.evaluate(() => ({
         cls: document.documentElement.classList.contains("is-standalone"),
         style: document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.getAttribute("content"),
-        themes: [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => [m.getAttribute("content"), m.getAttribute("media")]),
-        strip: getComputedStyle(document.querySelector(".remove-blur")!).position,
+        themes: [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.getAttribute("media")),
+        cap: getComputedStyle(document.querySelector(".mobile-library__top-bar")!, "::before").content,
       }));
       expect(info.cls).toBe(true);
-      expect(info.style).toBe(scheme === "dark" ? "black" : "default");
-      expect(info.themes).toEqual([[scheme === "dark" ? "#000000" : "#ffffff", null]]);
-      expect(info.strip).toBe("fixed");
+      expect(info.style).toBe("black-translucent"); // never rewritten by JS
+      expect(info.themes).toEqual(["(prefers-color-scheme: light)", "(prefers-color-scheme: dark)"]);
+      expect(info.cap === "none" || info.cap === "normal").toBe(true); // no black cap seam
+      await expectOpaqueStrip(page, scheme, true);
+      // Top strip, and the pixels just below it (where the old cap left a black line), are the theme colour.
+      // Emulate the 47px notch inset Chromium lacks: layout offset + strip height.
+      await page.evaluate(() => {
+        document.documentElement.style.setProperty("--safe-top", "47px");
+        (document.querySelector(".remove-blur") as HTMLElement).style.height = "47px";
+      });
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: `${OUT}/fix539h-standalone-${scheme}-library-top.png`, clip: { x: 0, y: 0, width: 393, height: 300 } });
       await expectSolidTop(page, SOLID[scheme]);
+      await expectColumn(page, SOLID[scheme], scheme);
+      await page.evaluate(() => {
+        document.documentElement.style.removeProperty("--safe-top");
+        (document.querySelector(".remove-blur") as HTMLElement).style.height = "";
+      });
       const geo = await page.evaluate(() => {
         const r = document.querySelector(".tab-bar")!.getBoundingClientRect();
         // The bar itself is click-through; its buttons must be hit-testable inside the viewport.
@@ -335,7 +378,6 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(page.locator(".mobile-library__select-button").first()).not.toHaveText(before ?? "");
       await page.locator(".mobile-library__select-button").first().click();
       await page.waitForTimeout(400);
-      await page.screenshot({ path: `${OUT}/fix539g-standalone-${scheme}-library.png` });
     });
   });
 }
@@ -364,7 +406,7 @@ test.describe("browser (not standalone) is unchanged", () => {
     expect(info.stripH).toBe(0);
     expect(info.capContent === "none" || info.capContent === "normal").toBe(true);
     expect(info.themes).toEqual(["(prefers-color-scheme: light)", "(prefers-color-scheme: dark)"]);
-    expect(info.style).toBe("default");
+    expect(info.style).toBe("black-translucent"); // inert in a Safari tab
     // The viewer bar has no cap either.
     await page.locator(".mobile-library__scroll:visible img").first().click();
     await expect(page.locator(".mobile-viewer__topbar")).toBeVisible();
@@ -377,5 +419,25 @@ test.describe("browser (not standalone) is unchanged", () => {
     await openLibrary(page);
     await page.waitForTimeout(600);
     await page.screenshot({ path: `${OUT}/fix539g-browser-dark-library-top.png`, clip: { x: 0, y: 0, width: 393, height: 200 } });
+  });
+});
+
+test.describe("?sb=1 diagnostic overlay", () => {
+  test.use({ colorScheme: "dark" });
+
+  test("hidden by default, listed facts with ?sb=1", async ({ page }) => {
+    await emulateStandalone(page);
+    await signIn(page);
+    await expect(page.locator(".tab-bar")).toBeVisible({ timeout: 20000 });
+    await expect(page.locator(".sb-diag")).toHaveCount(0);
+    await page.goto("/?sb=1");
+    const box = page.locator(".sb-diag");
+    await expect(box).toBeVisible();
+    for (const k of ["standalone: true", "prefers-color-scheme: dark", "app theme: dark", "status-bar-style: black-translucent", "safe-area-top: ", "innerHeight/screen.height: "])
+      await expect(box).toContainText(k);
+    const r = await box.evaluate((e) => ({ b: e.getBoundingClientRect().bottom, tab: document.querySelector(".tab-bar")!.getBoundingClientRect().top }));
+    expect(r.b).toBeLessThanOrEqual(r.tab + 1);
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${OUT}/fix539h-sb-overlay.png` });
   });
 });

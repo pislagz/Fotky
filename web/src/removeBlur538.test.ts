@@ -15,34 +15,40 @@ it("index.html has .remove-blur as a direct body child before #root", () => {
   expect(body.match(/<div class="remove-blur"[^>]*><\/div>/)).not.toBeNull();
 });
 
-it("rule is standalone-only, fixed, 11px, click-through, clipped to text", () => {
+it("strip is standalone-only, fixed, safe-area tall, click-through and OPAQUE in the theme colour", () => {
   const m = css.match(/html\.is-standalone \.remove-blur \{([^}]*)\}/);
   expect(m).not.toBeNull();
   const rule = m![1];
   expect(rule).toMatch(/position: fixed;/);
-  expect(rule).toMatch(/height: 11px;/);
+  expect(rule).toMatch(/height: env\(safe-area-inset-top, 0px\);/);
   expect(rule).toMatch(/pointer-events: none;/);
   expect(rule).toMatch(/z-index: 2147483647;/);
-  expect(rule).toMatch(/background-color: #fff;/);
-  expect(rule).toMatch(/-webkit-background-clip: text;/);
-  expect(rule).toMatch(/(^|\s)background-clip: text;/);
+  expect(rule).toMatch(/background-color: var\(--color-bg, Canvas\);/);
+  expect(rule).not.toMatch(/background-clip/);
   expect(css.replace(/html\.is-standalone \.remove-blur \{[^}]*\}/, "")).not.toContain(".remove-blur");
+});
+
+it("?sb=1 diagnostic is styled but only exists when requested", () => {
+  expect(css).toMatch(/\.sb-diag \{[^}]*position: fixed;[^}]*left: 8px;/);
+  expect(css).toMatch(/\.sb-diag \{[^}]*bottom: calc\(env\(safe-area-inset-bottom, 0px\) \+ 96px\)/);
+  expect(html).not.toContain("sb-diag");
 });
 
 const js = readFileSync(join(__dirname, "../public/early.js"), "utf8");
 const phone = readFileSync(join(__dirname, "shell/phone27.css"), "utf8");
 
-it("early.js is a no-op outside the installed app and switches the status bar by theme", () => {
-  expect(js).toMatch(/if \(!standalone\) return;/);
-  expect(js).toMatch(/navigator|nav\.standalone === true/);
-  expect(js).toMatch(/dark \? "black" : "default"/);
-  expect(js).toMatch(/dark \? "#000000" : "#ffffff"/);
-  expect(js).not.toMatch(/black-translucent/);
+it("early.js only adds the class (and the ?sb=1 overlay); it never rewrites the status-bar metas", () => {
+  expect(js).toMatch(/nav\.standalone === true/);
+  expect(js).toMatch(/classList\.add\("is-standalone"\)/);
+  expect(js).not.toMatch(/setAttribute\("content"/);
+  expect(js).not.toMatch(/createElement\("meta"\)/);
+  expect(js).toMatch(/sb=1/);
+  for (const k of ["standalone", "prefers-color-scheme", "app theme", "status-bar-style", "safe-area-top", "innerHeight/screen.height"])
+    expect(js).toContain(k);
 });
 
-it("the solid top cap only applies under html.is-standalone", () => {
-  const caps = phone.match(/[^}]*::before\s*\{[^}]*height: 6px/g) ?? [];
-  expect(caps.length).toBe(1);
-  expect(caps[0]).toMatch(/html\.is-standalone \.shell--mobile \.mobile-library__top-bar/);
-  expect(caps[0]).toMatch(/html\.is-standalone \.shell--mobile \.mobile-viewer__topbar::before/);
+it("the status-bar style is static black-translucent in the HTML and no solid cap remains", () => {
+  expect(html).toMatch(/apple-mobile-web-app-status-bar-style" content="black-translucent"/);
+  expect(phone).not.toMatch(/height: 6px/);
+  expect(phone).not.toMatch(/html\.is-standalone/);
 });

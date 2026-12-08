@@ -15,11 +15,11 @@
     <link rel="icon" type="image/png" sizes="96x96" href="/icons/favicon-96x96.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
-    <!-- #538: installed-app only (status bar + html class). Placed after the metas it rewrites;
-         external because the CSP has no inline scripts. -->
+    <!-- #538: installed-app html class + ?sb=1 diagnostic. The status-bar metas above stay static
+         (iOS ignores JS changes to them); external because the CSP has no inline scripts. -->
     <script src="/early.js"></script>
   </head>
   <body>
