@@ -7107,3 +7107,9 @@ textarea,
 .app-icon__note {
   font-size: var(--font-size-caption);
 }
+
+/* #601: a photo that is not loaded yet, in the full-height Library grid. */
+.library-placeholder-cell {
+  background: var(--color-placeholder);
+  flex: none;
+}
