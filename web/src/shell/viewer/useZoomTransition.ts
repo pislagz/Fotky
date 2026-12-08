@@ -118,16 +118,18 @@ export function useZoomTransition({ rootRef, stageRef, item }: Options) {
   }, []);
 
   // Start the close zoom from `from` (the stage as a swipe-down left it).
+  // `stageAtRest`: the drag is not on the stage (the Mac Viewer drags its media),
+  // so the stage's measured rectangle is already the rest rectangle.
   // Null means "no zoom possible": the caller plays the fade instead.
   const zoomOut = useCallback(
-    (from: ZoomFrame = REST_FRAME): ZoomOut | null => {
+    (from: ZoomFrame = REST_FRAME, opts: { stageAtRest?: boolean } = {}): ZoomOut | null => {
       const root = rootRef.current;
       const stage = stageRef.current;
       const current = itemRef.current;
       if (!current || !root || !stage || !supported(root, stage)) return null;
       const tile = thumbnailFor(current.id);
       if (!tile) return null;
-      const frame = playable(stage, current, tile, from);
+      const frame = playable(stage, current, tile, opts.stageAtRest ? REST_FRAME : from);
       if (!frame) return null;
       root.dataset.zoom = "1";
       root.dataset.zoomClosing = "1";

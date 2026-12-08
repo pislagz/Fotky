@@ -1,5 +1,7 @@
+import { type ZoomFrame, dragFrame } from "./zoomTransition";
 import { suppressWheelMomentum } from "./wheelMomentumGuard";
 import { flowBusy } from "../export/exportModel";
+import { flushSync } from "react-dom";
 import { type CSSProperties, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { AssetListItem } from "../../api";
 import { assetAlt } from "../assetAlt";
@@ -57,7 +59,10 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
   const item = items[index];
   // #220: zoom from / back into the tile of the item being shown.
   const { zoomOut } = useZoomTransition({ rootRef, stageRef, item });
-  const { closing, dismiss } = useDismiss(onCloseNow, zoomOut);
+  // #602: the photo's drag offset lives on the media inside the stage, so the
+  // stage itself is at rest when the close zoom measures it.
+  const zoomOutFromDrag = useCallback((from?: ZoomFrame) => zoomOut(from, { stageAtRest: true }), [zoomOut]);
+  const { closing, dismiss } = useDismiss<ZoomFrame>(onCloseNow, zoomOutFromDrag);
   const onClose = useCallback(() => dismiss(), [dismiss]);
   const linkShared = useLibraryShared(libraryId);
   const { detail, failed: detailFailed } = useAssetDetailState(libraryId, item?.id ?? null);
@@ -260,10 +265,28 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
     samples: [] as g.Sample[],
     timer: null as number | null,
   });
+  // Hand the photo to the close zoom where the fingers left it: the zoom starts
+  // from that offset and the media goes back to rest in the same commit, so
+  // the stage's animation is the only thing moving it (no offset left over to
+  // land low and jump when the Viewer unmounts).
+  const closeFromSwipe = () => {
+    const { x, y, scale: s } = viewRef.current;
+    suppressWheelMomentum();
+    // flushSync: outside a React event handler the reset would otherwise commit
+    // after the zoom's first frame, drawing the offset twice for a frame.
+    flushSync(() => {
+      setAnimating(false);
+      setView(g.FIT);
+    });
+    dismiss(dragFrame({ x, y }, s));
+  };
   const swipeHandler = useRef<(event: WheelEvent) => void>(() => {});
   swipeHandler.current = (event) => {
     if (event.ctrlKey || event.deltaMode !== 0) return; // pinch is listenTrackpadPinch's
     event.preventDefault();
+    // The close zoom is flying: a late momentum event after a stall must not
+    // start a new drag on the photo it is carrying.
+    if (rootRef.current?.dataset.zoomClosing === "1") return;
     const st = swipe.current;
     const now = performance.now();
     if (now - st.last >= g.WHEEL_GESTURE_GAP_MS) {
@@ -281,12 +304,12 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
       if (st.spent || viewRef.current.scale > 1) return;
       const dismiss = g.wheelFitDismisses({ dx: st.dx, dy: st.dy }, g.wheelVelocityY(st.samples));
       st.spent = true;
-      setAnimating(!prefersReducedMotion() && !dismiss);
-      setView(g.FIT);
       if (dismiss) {
-        suppressWheelMomentum();
-        onClose();
+        closeFromSwipe();
+        return;
       }
+      setAnimating(!prefersReducedMotion());
+      setView(g.FIT);
     }, g.WHEEL_GESTURE_GAP_MS);
     const { box, fit } = geometry();
     if (viewRef.current.scale > 1) {
@@ -308,8 +331,7 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
       if (st.timer !== null) window.clearTimeout(st.timer);
       st.timer = null;
       st.spent = true;
-      suppressWheelMomentum();
-      onClose();
+      closeFromSwipe();
     }
   };
   useEffect(() => {
