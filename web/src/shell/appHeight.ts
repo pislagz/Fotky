@@ -1,10 +1,13 @@
-// #418: iOS 26 standalone (home-screen) PWAs can report the viewport about one
+// #418: iOS standalone (home-screen) PWAs can report the viewport about one
 // status-bar height (~59px) too short on a cold start, so every vh/dvh/
-// fill-available layout ends above the real bottom edge and a black strip
-// shows under the tab bar. Rotating fixes it. CSS cannot recover the missing
-// height. #538: the status bar is `black-translucent` now, so the viewport is the measured one and the
-// screen-height stretch is gone and --app-height just mirrors the measured viewport
-// (keyboard-aware).
+// fill-available layout ends above the real bottom edge and photos stop short
+// of the home indicator. Rotating fixes it. CSS cannot recover the missing
+// height, so we measure the screen in JS and publish it as `--app-height`.
+// #538: the status bar is `black-translucent`, so the page really does extend to the
+// screen edges and the stretch to screen height is right again (with a solid `default`
+// bar it clipped the tab bar; that is no longer the case). The tab bar is absolutely
+// positioned at the shell bottom with its own safe-area padding, so it stays above the
+// home indicator while the photos run underneath it.
 // Approach follows rcarmo/piclaw docs/PWA.md. Only active on iOS standalone;
 // Safari tabs, desktop and other platforms never get the variable.
 
@@ -19,6 +22,8 @@ export interface HeightInputs {
   portrait: boolean;
 }
 
+/** Largest shortfall we treat as the iOS bug rather than a real smaller area. */
+const MAX_GAP = 100;
 /** A visual viewport this much shorter than the layout viewport is the keyboard. */
 const KEYBOARD_DELTA = 120;
 
@@ -29,10 +34,13 @@ export function computeAppHeight(i: HeightInputs): number | null {
   const vv = i.vvHeight ?? layout;
   // On-screen keyboard: follow the visual viewport, never force full height.
   if (vv < layout - KEYBOARD_DELTA) return vv;
-  // #538: the #418 trick of stretching to screen.height made the shell overflow the bottom
-  // and clip the tab bar, so the measured viewport is used as is (the fixed inset:0 shell
-  // already fills it).
-  return Math.max(layout, vv);
+  // screen.* is orientation-dependent across iOS versions; pick by orientation.
+  const full = i.portrait
+    ? Math.max(i.screenWidth, i.screenHeight)
+    : Math.min(i.screenWidth, i.screenHeight);
+  const seen = Math.max(layout, vv);
+  const gap = full - seen;
+  return gap > 0 && gap <= MAX_GAP ? full : seen;
 }
 
 export function isIosStandalone(): boolean {
