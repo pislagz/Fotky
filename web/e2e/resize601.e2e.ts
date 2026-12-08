@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// #601 follow-up: the phone scrubber, no desktop "Library" band flash, and the
+// #601 follow-up: no desktop "Library" band flash, and the
 // same photos staying in view when the grid's width changes.
 const USER = { username: "demo-user", password: "demo-user-pass-1" };
 const SHOTS = process.env.SHOTS_DIR ?? "e2e/screenshots/fix608";
@@ -118,46 +118,50 @@ test("desktop: the same photos stay in view through sidebar collapse, expand and
   expect(height).toBeGreaterThan(client * 10);
 });
 
-test("iPhone: a thumb-sized scrubber appears on scroll, clears the tab bar, and reaches the end (#601)", async ({ page }, info) => {
+test("iPhone: the grid scrolls in the native scroller, with no custom scrubber or hidden scrollbar (#601)", async ({ page }, info) => {
   test.skip(info.project.name !== "iphone", "iPhone only");
   await page.emulateMedia({ colorScheme: "dark" });
   await signIn(page);
   const scroller = page.locator('[data-testid="library-scroll"]');
-  const handle = page.getByTestId("scrubber-handle");
-  await expect(handle).toBeHidden().catch(() => undefined);
-  // Scrolling shows it.
-  await scroller.evaluate((el) => {
-    el.scrollTop = (el.scrollHeight - el.clientHeight) * 0.6;
+  // iOS draws its own indicator (long-press to drag); nothing fakes one.
+  await expect(page.getByTestId("scrubber-handle")).toHaveCount(0);
+  await expect(page.getByTestId("scrubber-track")).toHaveCount(0);
+  await expect(page.locator(".scrubber")).toHaveCount(0);
+  const css = await scroller.evaluate((el) => {
+    const own = getComputedStyle(el);
+    const bar = getComputedStyle(el, "::-webkit-scrollbar");
+    const rootBar = getComputedStyle(document.documentElement, "::-webkit-scrollbar");
+    return {
+      overflowY: own.overflowY,
+      scrollbarWidth: own.scrollbarWidth,
+      barDisplay: bar.display,
+      rootBarDisplay: rootBar.display,
+      touchAction: own.touchAction,
+    };
   });
-  await expect.poll(() => page.getByTestId("scrubber-track").getAttribute("data-visible")).toBe("true");
-  await expect.poll(() => handle.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
-  const box = (await handle.boundingBox())!;
-  const tab = (await page.locator(".tab-bar").first().boundingBox())!;
-  const viewport = page.viewportSize()!;
-  expect(box.height).toBeGreaterThanOrEqual(44);
-  expect(box.width).toBeGreaterThanOrEqual(30);
-  expect(box.y + box.height).toBeLessThanOrEqual(tab.y);
-  expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-  // Whatever the position, it never leaves the track: check the extremes below.
-  await page.waitForTimeout(300);
-  await page.screenshot({ path: `${SHOTS}/fix608b-iphone-scrubber.png` });
+  expect(css.overflowY).toBe("auto");
+  expect(css.scrollbarWidth).not.toBe("none");
+  expect(css.barDisplay).not.toBe("none");
+  expect(css.rootBarDisplay).not.toBe("none");
+  expect(css.touchAction).toBe("pan-y");
 
-  // Drag it from the top of the library to the bottom: the newest photos.
+  // scrollHeight is the true full library height (exact check: scroll601.e2e.ts).
+  const [height, client] = await scroller.evaluate((el) => [el.scrollHeight, el.clientHeight]);
+  expect(height).toBeGreaterThan(client * 10);
+
+  // Jumping to the middle lands on loaded photos.
   await scroller.evaluate((el) => {
-    el.scrollTop = 0;
+    el.scrollTop = (el.scrollHeight - el.clientHeight) / 2;
   });
-  await expect.poll(() => page.getByTestId("scrubber-track").getAttribute("data-visible")).toBe("true");
-  const start = (await handle.boundingBox())!;
-  const track = (await page.getByTestId("scrubber-track").boundingBox())!;
-  expect(start.y).toBeGreaterThanOrEqual(track.y - 1);
-  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(start.x + start.width / 2, track.y + track.height + 80, { steps: 12 });
-  await page.mouse.up();
-  await expect.poll(() => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight), { timeout: 8000 }).toBeLessThan(4);
-  const end = (await handle.boundingBox())!;
-  expect(end.y + end.height).toBeLessThanOrEqual(tab.y);
   await expect.poll(() => scroller.locator("[data-asset-id]").count(), { timeout: 8000 }).toBeGreaterThan(3);
-  // Fades out when idle.
-  await expect.poll(() => page.getByTestId("scrubber-track").getAttribute("data-visible"), { timeout: 5000 }).toBe("false");
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${SHOTS}/fix608c-iphone-library-midscroll.png` });
+});
+
+test("desktop: Library screenshot, unchanged by the phone scroller work (#601)", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "desktop only");
+  await signIn(page);
+  await expect(page.getByRole("tab", { name: "All Photos", exact: true })).toBeVisible();
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: `${SHOTS}/fix608c-mac-library.png` });
 });
