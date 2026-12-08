@@ -61,7 +61,12 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
   const { zoomOut } = useZoomTransition({ rootRef, stageRef, item });
   // #602: the photo's drag offset lives on the media inside the stage, so the
   // stage itself is at rest when the close zoom measures it.
-  const zoomOutFromDrag = useCallback((from?: ZoomFrame) => zoomOut(from, { stageAtRest: true }), [zoomOut]);
+  // The backdrop colour as the drag left it, for the close fade to start from.
+  const dragBackdrop = useRef<string | undefined>(undefined);
+  const zoomOutFromDrag = useCallback(
+    (from?: ZoomFrame) => zoomOut(from, { stageAtRest: true, backdropFrom: dragBackdrop.current }),
+    [zoomOut],
+  );
   const { closing, dismiss } = useDismiss<ZoomFrame>(onCloseNow, zoomOutFromDrag);
   const onClose = useCallback(() => dismiss(), [dismiss]);
   const linkShared = useLibraryShared(libraryId);
@@ -272,6 +277,9 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
   const closeFromSwipe = () => {
     const { x, y, scale: s } = viewRef.current;
     suppressWheelMomentum();
+    // The reset below drops the drag's thinned inline backdrop; read it first
+    // or the close fade would start from the full colour (a visible jump up).
+    dragBackdrop.current = rootRef.current ? getComputedStyle(rootRef.current).backgroundColor : undefined;
     // flushSync: outside a React event handler the reset would otherwise commit
     // after the zoom's first frame, drawing the offset twice for a frame.
     flushSync(() => {

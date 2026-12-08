@@ -189,6 +189,18 @@ describe("close", () => {
     expect(dragged[1]).toEqual(rest[1]);
   });
 
+  // #602: a swipe-close has already reset its thinned backdrop; the fade must
+  // start from the colour the drag left, not the full one.
+  it("fades the backdrop from the given colour when the caller reset it", () => {
+    addTile("a", rect(20, 40, 100, 100));
+    render(<Harness id="a" />);
+    act(() => finish());
+    calls.length = 0;
+    act(() => void zoom(undefined, { stageAtRest: true, backdropFrom: "rgba(0, 0, 0, 0.4)" }));
+    const root = calls.find((c) => (c.el as HTMLElement).dataset?.testid === "root");
+    expect((root!.keyframes as { backgroundColor: string[] }).backgroundColor).toEqual(["rgba(0, 0, 0, 0.4)", "transparent"]);
+  });
+
   it("returns null without a tile so useDismiss plays its fade", () => {
     vi.useFakeTimers();
     render(<Harness id="a" />);
