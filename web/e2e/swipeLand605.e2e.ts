@@ -155,3 +155,54 @@ test("Esc zoom converges onto the tile", async ({ page }, info) => {
   await page.keyboard.press("Escape");
   assertConverges(await collect(page));
 });
+
+// #602: the backdrop under the photo is thinned by the drag, then fades to 0
+// in the close zoom. At the hand-over it must not get denser again (it used
+// to snap back to full for the first frame of the close) and never jump.
+test("swipe-close backdrop only fades, with no jump", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "Mac layout only");
+  const shots = process.env.SHOTS_DIR ?? "e2e/screenshots/fix605e";
+  await openViewer(page);
+  await page.evaluate(() => {
+    const w = window as unknown as { __bd: { t: number; a: number; closing: boolean; c: string }[]; __done: boolean };
+    w.__bd = [];
+    w.__done = false;
+    const frame = () => {
+      const root = document.querySelector<HTMLElement>('[data-testid="desktop-viewer"]');
+      if (!root) {
+        w.__done = true;
+        return;
+      }
+      const m = getComputedStyle(root).backgroundColor.match(/\/\s*([\d.]+(?:e-?\d+)?)\s*\)/);
+      w.__bd.push({ t: performance.now(), a: m ? Number(m[1]) : 1, c: getComputedStyle(root).backgroundColor, closing: root.dataset.zoomClosing === "1" });
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  await page.evaluate(async () => {
+    for (let i = 0; i < 14; i++) {
+      const at = document.elementFromPoint(innerWidth / 2, innerHeight / 2) ?? document.body;
+      at.dispatchEvent(new WheelEvent("wheel", { deltaY: -22, bubbles: true, cancelable: true }));
+      await new Promise((r) => setTimeout(r, 16));
+    }
+  });
+  await page.screenshot({ path: `${shots}/fix605e-mid-swipe.png` });
+  await page.waitForFunction(() => (window as unknown as { __done: boolean }).__done, undefined, { timeout: 8000 });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${shots}/fix605e-grid-after-close.png` });
+  const bd = await page.evaluate(() => (window as unknown as { __bd: { t: number; a: number; closing: boolean; c: string }[] }).__bd);
+  const firstClose = bd.findIndex((s) => s.closing);
+  expect(firstClose).toBeGreaterThan(0);
+  // Thinned by the drag before the close, and the close starts from there.
+  expect(bd[firstClose - 1].a).toBeLessThan(0.999);
+  const run = bd.slice(firstClose - 1);
+  const trace = JSON.stringify(run.map((s) => [Math.round(s.t), s.c]));
+  for (let i = 1; i < run.length; i++) {
+    const dt = run[i].t - run[i - 1].t;
+    expect(run[i].a, `frame ${i} ${trace}`).toBeLessThanOrEqual(run[i - 1].a + 0.01);
+    // A frame may legitimately cover more than 16 ms on a loaded runner: the
+    // allowed drop scales with the time between samples (a 300 ms fade).
+    expect(run[i - 1].a - run[i].a, `frame ${i}`).toBeLessThanOrEqual(Math.max(0.25, (dt / 300) * 1.3));
+  }
+  expect(run[run.length - 1].a).toBeLessThan(0.05);
+});

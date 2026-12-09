@@ -25,6 +25,9 @@ const CHROME_SELECTOR = [
 
 export interface ZoomOut {
   finished: Promise<unknown>;
+  // Give the tile back while the photo still sits on it, one frame before the
+  // Viewer unmounts (#611). Safe to call more than once.
+  reveal: () => void;
   // Drop the animation's hold on the DOM (a Viewer that outlives onClose).
   cancel: () => void;
 }
@@ -120,9 +123,11 @@ export function useZoomTransition({ rootRef, stageRef, item }: Options) {
   // Start the close zoom from `from` (the stage as a swipe-down left it).
   // `stageAtRest`: the drag is not on the stage (the Mac Viewer drags its media),
   // so the stage's measured rectangle is already the rest rectangle.
+  // `backdropFrom`: the backdrop colour to fade from when the caller has already
+  // reset the live one (a thinned drag backdrop), instead of the computed one.
   // Null means "no zoom possible": the caller plays the fade instead.
   const zoomOut = useCallback(
-    (from: ZoomFrame = REST_FRAME, opts: { stageAtRest?: boolean } = {}): ZoomOut | null => {
+    (from: ZoomFrame = REST_FRAME, opts: { stageAtRest?: boolean; backdropFrom?: string } = {}): ZoomOut | null => {
       const root = rootRef.current;
       const stage = stageRef.current;
       const current = itemRef.current;
@@ -136,15 +141,22 @@ export function useZoomTransition({ rootRef, stageRef, item }: Options) {
       const style = getComputedStyle(root);
       const animations: Animation[] = [
         stage.animate([frameKeyframe(from), frameKeyframe(frame)], { duration: ZOOM_CLOSE_MS, easing: ZOOM_EASE, fill: "forwards" }),
-        fade(root, "backgroundColor", style.backgroundColor, "transparent", ZOOM_CLOSE_MS, "forwards"),
+        fade(root, "backgroundColor", opts.backdropFrom ?? style.backgroundColor, "transparent", ZOOM_CLOSE_MS, "forwards"),
       ];
       for (const bar of root.querySelectorAll(CHROME_SELECTOR)) {
         animations.push(fade(bar, "opacity", getComputedStyle(bar).opacity, "0", ZOOM_CLOSE_MS - 60, "forwards"));
       }
-      const show = hide(tile);
+      // #611: after a swipe-down the backdrop is already see-through and the
+      // photo is away from the tile, so hiding the tile now would open a hole
+      // in the grid until the photo lands. A swipe leaves the tile showing (the
+      // photo is opaque and ends exactly on it); only a close from rest, where
+      // the full-screen photo covers the tile, hides it.
+      const fromRest = from.dx === 0 && from.dy === 0 && from.scale === 1;
+      const show = fromRest ? hide(tile) : () => {};
       const finished = Promise.all(animations.map((a) => a.finished));
       return {
         finished,
+        reveal: show,
         cancel: () => {
           for (const a of animations) a.cancel();
           show();

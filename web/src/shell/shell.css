@@ -2585,6 +2585,11 @@ html.has-app-height .shell--mobile {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
+  /* #601: a full-height scroller's track would end on the window's last pixel,
+     where macOS shows the resize cursor and the thumb can't be grabbed. Keep
+     a strip of window background below it. */
+  padding-bottom: var(--desktop-resize-edge-inset, 8px);
+  background: var(--color-bg-window);
 }
 
 .desktop-library__filter-pill {

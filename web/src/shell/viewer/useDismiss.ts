@@ -58,6 +58,9 @@ export function useDismiss<From = undefined>(
       zoomRef.current = zoom;
       const finish = () => {
         if (!alive.current) return;
+        // #611: the photo holds its last frame on the tile; show the tile now
+        // so the unmount cannot leave a hidden-tile frame behind.
+        zoom.reveal();
         onCloseRef.current();
         // #286: the animations hold the last frame (the photo on its tile,
         // backdrop transparent). Cancelling them now would snap the stage back

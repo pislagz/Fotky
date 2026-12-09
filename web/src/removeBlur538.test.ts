@@ -10,13 +10,13 @@ const css = readFileSync(join(__dirname, "../public/early.css"), "utf8");
 
 it("index.html has .remove-blur as a direct body child before #root", () => {
   const body = html.slice(html.indexOf("<body>") + 6, html.indexOf("</body>"));
-  expect(body).toMatch(/^\s*<div class="remove-blur" aria-hidden="true"><\/div>/);
+  expect(body).toMatch(/^\s*<div class="remove-blur" aria-hidden="true"><\/div>\s*<div class="status-strip" aria-hidden="true"><\/div>/);
   expect(body.indexOf("remove-blur")).toBeLessThan(body.indexOf('id="root"'));
   expect(body.match(/<div class="remove-blur"[^>]*><\/div>/)).not.toBeNull();
 });
 
 it("strip is standalone-only, fixed, safe-area tall, click-through and OPAQUE in the theme colour", () => {
-  const m = css.match(/html\.is-standalone \.remove-blur \{([^}]*)\}/);
+  const m = css.match(/html\.is-standalone \.status-strip \{([^}]*)\}/);
   expect(m).not.toBeNull();
   const rule = m![1];
   expect(rule).toMatch(/position: fixed;/);
@@ -25,7 +25,16 @@ it("strip is standalone-only, fixed, safe-area tall, click-through and OPAQUE in
   expect(rule).toMatch(/z-index: 2147483647;/);
   expect(rule).toMatch(/background-color: var\(--color-bg, Canvas\);/);
   expect(rule).not.toMatch(/background-clip/);
-  expect(css.replace(/html\.is-standalone \.remove-blur \{[^}]*\}/, "")).not.toContain(".remove-blur");
+});
+
+it("anti-blur element: standalone-only, fixed, click-through, background clipped to (absent) text, never opaque-painting", () => {
+  const m = css.match(/html\.is-standalone \.remove-blur \{([^}]*)\}/);
+  expect(m).not.toBeNull();
+  const rule = m![1];
+  expect(rule).toMatch(/position: fixed;/);
+  expect(rule).toMatch(/pointer-events: none;/);
+  expect(rule).toMatch(/-webkit-background-clip: text;/);
+  expect(rule).toMatch(/(?<!-)background-clip: text;/);
 });
 
 it("?sb=1 diagnostic is styled but only exists when requested", () => {
@@ -43,7 +52,7 @@ it("early.js only adds the class (and the ?sb=1 overlay); it never rewrites the 
   expect(js).not.toMatch(/setAttribute\("content"/);
   expect(js).not.toMatch(/createElement\("meta"\)/);
   expect(js).toMatch(/sb=1/);
-  for (const k of ["standalone", "prefers-color-scheme", "app theme", "status-bar-style", "safe-area-top", "innerHeight/screen.height"])
+  for (const k of ["standalone", "prefers-color-scheme", "app theme", "status-bar-style", "safe-area-top", "anti-blur", "innerHeight/screen.height"])
     expect(js).toContain(k);
 });
 
