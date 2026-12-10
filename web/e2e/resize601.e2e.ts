@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 // #601 follow-up: no desktop "Library" band flash, and the
 // same photos staying in view when the grid's width changes.
 const USER = { username: "demo-user", password: "demo-user-pass-1" };
-const SHOTS = process.env.SHOTS_DIR ?? "e2e/screenshots/fix608d";
+const SHOTS = process.env.SHOTS_DIR ?? "e2e/screenshots/fix608e";
 
 async function signIn(page: Page) {
   await page.goto("/");
@@ -166,7 +166,7 @@ test("desktop: Library screenshot, unchanged by the phone scroller work (#601)",
   await page.screenshot({ path: `${SHOTS}/fix608c-mac-library.png` });
 });
 
-test("desktop: the scrollbar ends clear of the window's bottom resize edge; phone is unchanged (#601)", async ({ page }, info) => {
+test("desktop: a bottom strip as tall as the scrollbar is wide ends the track clear of the resize edge; phone is unchanged (#601)", async ({ page }, info) => {
   await signIn(page);
   test.skip(!["desktop", "iphone"].includes(info.project.name), "desktop and iphone only");
   const phone = info.project.name === "iphone";
@@ -182,8 +182,13 @@ test("desktop: the scrollbar ends clear of the window's bottom resize edge; phon
   const gap = await scroller.evaluate((el) => window.innerHeight - el.getBoundingClientRect().bottom);
   if (phone) expect(gap).toBe(0);
   else {
-    expect(gap).toBeGreaterThanOrEqual(8);
-    expect(gap).toBeLessThanOrEqual(16);
+    const bar = await scroller.evaluate((el) => el.offsetWidth - el.clientWidth);
+    const expected = bar > 0 ? bar : 15;
+    expect(gap).toBe(expected);
+    const strip = await page.getByTestId("desktop-library-track-strip").boundingBox();
+    expect(strip!.height).toBe(expected);
+    const box = await scroller.boundingBox();
+    expect(Math.round(box!.y + box!.height)).toBe(Math.round(strip!.y));
   }
-  await page.screenshot({ path: `${SHOTS}/fix608d-${phone ? "iphone-library" : "mac-library-end"}.png` });
+  await page.screenshot({ path: `${SHOTS}/fix608e-${phone ? "iphone-library" : "mac-library-end"}.png` });
 });

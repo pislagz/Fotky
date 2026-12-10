@@ -54,6 +54,7 @@ import { useSlidingPill } from "./useSlidingPill";
 import { isTypingTarget, shortcutAction } from "../shortcuts";
 
 // #209: month section headers are 40 px tall (15 px / 700 in CSS).
+const SCROLLBAR_FALLBACK_PX = 15;
 const HEADER_ROW_HEIGHT = 40;
 // Height of the overlaid title and its scrim; a month header starting inside
 // this band would sit under the title, so the title steps aside (#209).
@@ -259,6 +260,20 @@ export default function DesktopLibrary({
   const { detail: contextDetail } = useAssetDetailState(libraryId, contextMenu?.id ?? null);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  // #601: the bottom strip is as tall as the grid's vertical scrollbar is wide.
+  // Overlay scrollbars report 0, so fall back to the legacy macOS width.
+  const [trackSize, setTrackSize] = useState(SCROLLBAR_FALLBACK_PX);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const measure = () => {
+      const w = el.offsetWidth - el.clientWidth;
+      setTrackSize(w > 0 ? w : SCROLLBAR_FALLBACK_PX);
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
   const cellRefs = useRef<Map<string, HTMLElement>>(new Map());
   const [containerWidth, setContainerWidth] = useState(0);
 
@@ -1212,7 +1227,7 @@ export default function DesktopLibrary({
         </div>
       </div>
       <div className="desktop-library__body">
-      <div className="desktop-library__grid-wrap">
+      <div className="desktop-library__grid-wrap" style={{ "--scrollbar-track-size": `${trackSize}px` } as CSSProperties}>
       <div className="desktop-library__filter-pill">
         <FilterMenu state={filterState} variant="desktop" label="Filter By" />
       </div>
@@ -1368,6 +1383,7 @@ export default function DesktopLibrary({
           </div>
         )}
       </div>
+      <div className="desktop-library__track-strip" data-testid="desktop-library-track-strip" aria-hidden="true" />
       </div>
       {infoOpen && (
         <aside className="desktop-library__info-panel" data-testid="library-info-panel" aria-label="Info">
