@@ -1,12 +1,14 @@
+import { mkdirSync } from "node:fs";
 import { type Page, expect, test } from "@playwright/test";
 
 // #538 (fix539j): in the installed app the photos run to the real screen bottom, under the
 // tab bar and the home indicator. Chromium cannot reproduce the iOS cold-start short
 // viewport, so standalone is faked and the viewport is made 59px shorter than screen.height.
 const USER = { username: "demo-user", password: "demo-user-pass-1" };
-const SHOTS = process.env.SHOTS_539J ?? "e2e/screenshots/539j";
+const SHOTS = process.env.SHOTS_DIR ?? "e2e/screenshots/fix539k";
 
 test.beforeEach(({}, info) => {
+  mkdirSync(SHOTS, { recursive: true });
   test.skip(info.project.name !== "iphone", "iPhone viewport only");
 });
 
@@ -48,6 +50,10 @@ for (const scheme of ["light", "dark"] as const) {
     expect(Math.abs(m.shell - m.vh)).toBeLessThanOrEqual(1);
     expect(Math.abs(m.scroll - m.vh)).toBeLessThanOrEqual(1);
     expect(Math.abs(m.bar - m.vh)).toBeLessThanOrEqual(1);
-    await page.screenshot({ path: `${SHOTS}/fix539j-library-bottom-${scheme}.png` });
+    await page.waitForFunction(() => (() => {
+      const seen = [...document.images].filter((i) => { const r = i.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; });
+      return seen.length > 0 && seen.every((i) => i.complete && i.naturalWidth > 0);
+    })());
+    await page.screenshot({ path: `${SHOTS}/fix539k-library-bottom-${scheme}.png` });
   });
 }

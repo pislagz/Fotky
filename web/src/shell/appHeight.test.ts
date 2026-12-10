@@ -9,6 +9,7 @@ const base: HeightInputs = {
   screenWidth: 393,
   screenHeight: 852,
   portrait: true,
+  safeTop: 59, // page extends under the status bar (old black-translucent install)
 };
 
 describe("computeAppHeight (#418)", () => {
@@ -31,6 +32,10 @@ describe("computeAppHeight (#418)", () => {
   });
   it("stretches when the viewport is short by the maximum gap", () => {
     expect(computeAppHeight({ ...base, innerHeight: 752, clientHeight: 752, vvHeight: 752 })).toBe(852);
+  });
+  it("default status bar (safe-area top 0): never stretches past the viewport (#538)", () => {
+    expect(computeAppHeight({ ...base, safeTop: 0, innerHeight: 793, clientHeight: 793, vvHeight: 793 })).toBe(793);
+    expect(computeAppHeight({ ...base, safeTop: undefined })).toBe(793);
   });
   it("sets nothing when not standalone", () => {
     expect(computeAppHeight({ ...base, standalone: false })).toBeNull();

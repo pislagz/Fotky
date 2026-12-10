@@ -3,11 +3,12 @@
 // fill-available layout ends above the real bottom edge and photos stop short
 // of the home indicator. Rotating fixes it. CSS cannot recover the missing
 // height, so we measure the screen in JS and publish it as `--app-height`.
-// #538: the status bar is `black-translucent`, so the page really does extend to the
-// screen edges and the stretch to screen height is right again (with a solid `default`
-// bar it clipped the tab bar; that is no longer the case). The tab bar is absolutely
-// positioned at the shell bottom with its own safe-area padding, so it stays above the
-// home indicator while the photos run underneath it.
+// #538: the status bar is `default`: an opaque bar ABOVE the page, so iOS draws no
+// scroll-edge blur over the header. Then env(safe-area-inset-top) is 0 and the page is
+// innerHeight tall by design; stretching it to screen.height would push the tab bar off
+// the bottom. Only a page that really extends under the status bar (safe-area top > 0,
+// i.e. an old install still on black-translucent) gets the cold-start stretch. The bottom
+// edge stays under the home indicator (viewport-fit=cover); the tab bar pads itself.
 // Approach follows rcarmo/piclaw docs/PWA.md. Only active on iOS standalone;
 // Safari tabs, desktop and other platforms never get the variable.
 
@@ -20,6 +21,8 @@ export interface HeightInputs {
   screenWidth: number;
   screenHeight: number;
   portrait: boolean;
+  /** `env(safe-area-inset-top)` in px; 0 when the status bar sits above the page. */
+  safeTop?: number;
 }
 
 /** Largest shortfall we treat as the iOS bug rather than a real smaller area. */
@@ -39,6 +42,7 @@ export function computeAppHeight(i: HeightInputs): number | null {
     ? Math.max(i.screenWidth, i.screenHeight)
     : Math.min(i.screenWidth, i.screenHeight);
   const seen = Math.max(layout, vv);
+  if (!i.safeTop) return seen;
   const gap = full - seen;
   return gap > 0 && gap <= MAX_GAP ? full : seen;
 }
@@ -53,6 +57,15 @@ export function isIosStandalone(): boolean {
   return standalone && ios;
 }
 
+function readSafeTop(): number {
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:fixed;top:0;visibility:hidden;padding-top:env(safe-area-inset-top,0px)";
+  document.body.appendChild(probe);
+  const px = parseFloat(getComputedStyle(probe).paddingTop) || 0;
+  probe.remove();
+  return px;
+}
+
 export function measureAppHeight(): number | null {
   return computeAppHeight({
     standalone: isIosStandalone(),
@@ -62,6 +75,7 @@ export function measureAppHeight(): number | null {
     screenWidth: window.screen.width,
     screenHeight: window.screen.height,
     portrait: window.matchMedia("(orientation: portrait)").matches,
+    safeTop: readSafeTop(),
   });
 }
 

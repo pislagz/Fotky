@@ -8,33 +8,9 @@ import { expect, it } from "vitest";
 const html = readFileSync(join(__dirname, "../index.html"), "utf8");
 const css = readFileSync(join(__dirname, "../public/early.css"), "utf8");
 
-it("index.html has .remove-blur as a direct body child before #root", () => {
-  const body = html.slice(html.indexOf("<body>") + 6, html.indexOf("</body>"));
-  expect(body).toMatch(/^\s*<div class="remove-blur" aria-hidden="true"><\/div>\s*<div class="status-strip" aria-hidden="true"><\/div>/);
-  expect(body.indexOf("remove-blur")).toBeLessThan(body.indexOf('id="root"'));
-  expect(body.match(/<div class="remove-blur"[^>]*><\/div>/)).not.toBeNull();
-});
-
-it("strip is standalone-only, fixed, safe-area tall, click-through and OPAQUE in the theme colour", () => {
-  const m = css.match(/html\.is-standalone \.status-strip \{([^}]*)\}/);
-  expect(m).not.toBeNull();
-  const rule = m![1];
-  expect(rule).toMatch(/position: fixed;/);
-  expect(rule).toMatch(/height: env\(safe-area-inset-top, 0px\);/);
-  expect(rule).toMatch(/pointer-events: none;/);
-  expect(rule).toMatch(/z-index: 2147483647;/);
-  expect(rule).toMatch(/background-color: var\(--color-bg, Canvas\);/);
-  expect(rule).not.toMatch(/background-clip/);
-});
-
-it("anti-blur element: standalone-only, fixed, click-through, background clipped to (absent) text, never opaque-painting", () => {
-  const m = css.match(/html\.is-standalone \.remove-blur \{([^}]*)\}/);
-  expect(m).not.toBeNull();
-  const rule = m![1];
-  expect(rule).toMatch(/position: fixed;/);
-  expect(rule).toMatch(/pointer-events: none;/);
-  expect(rule).toMatch(/-webkit-background-clip: text;/);
-  expect(rule).toMatch(/(?<!-)background-clip: text;/);
+it("no strip / anti-blur element remains: the bar is the OS's, above the page", () => {
+  expect(html).not.toMatch(/remove-blur|status-strip/);
+  expect(css).not.toMatch(/remove-blur|status-strip|background-clip/);
 });
 
 it("?sb=1 diagnostic is styled but only exists when requested", () => {
@@ -52,12 +28,14 @@ it("early.js only adds the class (and the ?sb=1 overlay); it never rewrites the 
   expect(js).not.toMatch(/setAttribute\("content"/);
   expect(js).not.toMatch(/createElement\("meta"\)/);
   expect(js).toMatch(/sb=1/);
-  for (const k of ["standalone", "prefers-color-scheme", "app theme", "status-bar-style", "safe-area-top", "anti-blur", "innerHeight/screen.height"])
+  for (const k of ["standalone", "prefers-color-scheme", "status-bar-style", "theme-color metas", "color-scheme meta", "html bg", "safe-area-top", "innerHeight/screen.height"])
     expect(js).toContain(k);
 });
 
-it("the status-bar style is static black-translucent in the HTML and no solid cap remains", () => {
-  expect(html).toMatch(/apple-mobile-web-app-status-bar-style" content="black-translucent"/);
-  expect(phone).not.toMatch(/height: 6px/);
+it("status bar is static `default` with a light/dark theme-color pair, color-scheme and manifest agree", () => {
+  expect(html).toMatch(/apple-mobile-web-app-status-bar-style" content="default"/);
+  expect(html).toMatch(/theme-color" content="#ffffff" media="\(prefers-color-scheme: light\)"/);
+  expect(html).toMatch(/theme-color" content="#000000" media="\(prefers-color-scheme: dark\)"/);
+  expect(html).toMatch(/name="color-scheme" content="light dark"/);
   expect(phone).not.toMatch(/html\.is-standalone/);
 });

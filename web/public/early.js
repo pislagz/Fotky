@@ -1,11 +1,9 @@
 /* #538: installed home-screen app (standalone) only. Plain Safari tabs return at once (except
    the ?sb=1 diagnostic) and keep the pre-#539 look. Classic script in <head>, so it runs before
    first paint (the CSP allows script-src 'self', not inline).
-   Marks <html class="is-standalone"> for the anti-blur element and the opaque strip in early.css.
-   It deliberately does NOT touch the status-bar metas: iOS reads
-   apple-mobile-web-app-status-bar-style from the HTML when the app is launched and ignores
-   later JS changes, so index.html carries a static `black-translucent` and the page paints
-   its own opaque strip in the theme colour under the status bar. */
+   Marks <html class="is-standalone">. It deliberately does NOT touch the status-bar metas: iOS
+   reads apple-mobile-web-app-status-bar-style at install/launch and ignores later JS changes;
+   index.html carries a static `default` plus a light/dark theme-color pair. */
 (function () {
   var nav = navigator;
   var standalone = nav.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
@@ -22,14 +20,19 @@
     document.body.appendChild(probe);
     function update() {
       var meta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
-      var blur = document.querySelector(".remove-blur");
+      var tc = [].map.call(document.querySelectorAll('meta[name="theme-color"]'), function (m) {
+        var mq = m.getAttribute("media");
+        return (mq && mq.indexOf("dark") >= 0 ? "dark " : "light ") + m.getAttribute("content");
+      }).join(", ");
       var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
       box.textContent = [
         "standalone: " + standalone + " (nav " + String(nav.standalone) + ")",
         "prefers-color-scheme: " + (dark ? "dark" : "light"),
         "app theme: " + (dark ? "dark" : "light"),
         "status-bar-style: " + (meta ? meta.getAttribute("content") : "none"),
-        "anti-blur: " + (blur ? getComputedStyle(blur).webkitBackgroundClip || getComputedStyle(blur).backgroundClip : "none") + " (mode B)",
+        "theme-color metas: " + (tc || "none"),
+        "color-scheme meta: " + ((document.querySelector('meta[name="color-scheme"]') || {}).content || "none"),
+        "html bg: " + getComputedStyle(document.documentElement).backgroundColor,
         "safe-area-top: " + probe.getBoundingClientRect().height + "px",
         "innerHeight/screen.height: " + window.innerHeight + "/" + window.screen.height,
       ].join("\n");

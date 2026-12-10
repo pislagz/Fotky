@@ -2,35 +2,6 @@ html {
   background: Canvas;
 }
 
-/* #538: installed app only (html.is-standalone, set by early.js). index.html asks for
-   `black-translucent` (the only style whose status bar follows the theme; `default` is always
-   white, confirmed on a device). Two fixed, click-through elements above all content:
-   - .remove-blur: iOS 27 puts a WebKit-made progressive blur over whatever scrolls under the
-     status bar, diffusing header text and buttons. A fixed top element whose background is
-     clipped to (absent) text makes WebKit drop that overlay (the earlier, known trick). It
-     paints nothing, so it is separate from the strip. The -webkit- line is required.
-   - .status-strip: OPAQUE, safe-area tall, theme colour, so the clock sits on a solid bar.
-   Headers start below it (they pad by --safe-top). Safari tabs never get either. */
-html.is-standalone .remove-blur {
-  position: fixed;
-  inset: 0 0 auto;
-  height: 11px;
-  z-index: 2147483647;
-  pointer-events: none;
-  background-color: #fff;
-  -webkit-background-clip: text;
-  background-clip: text;
-}
-
-html.is-standalone .status-strip {
-  position: fixed;
-  inset: 0 0 auto;
-  height: env(safe-area-inset-top, 0px);
-  z-index: 2147483647;
-  pointer-events: none;
-  background-color: var(--color-bg, Canvas);
-}
-
 /* ?sb=1 diagnostic (early.js). Hidden otherwise: the element is only created on request. */
 .sb-diag {
   position: fixed;
