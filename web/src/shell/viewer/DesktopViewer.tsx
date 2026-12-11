@@ -264,6 +264,7 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
   const swipe = useRef({
     live: false, // false until a quiet gap: leftover momentum from before open is ignored
     last: performance.now(),
+    lastDeltaY: 0,
     dx: 0,
     dy: 0,
     spent: false, // dismiss has started: the momentum tail is ignored
@@ -276,7 +277,7 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
   // land low and jump when the Viewer unmounts).
   const closeFromSwipe = () => {
     const { x, y, scale: s } = viewRef.current;
-    suppressWheelMomentum();
+    suppressWheelMomentum(swipe.current.last, swipe.current.lastDeltaY);
     // The reset below drops the drag's thinned inline backdrop; read it first
     // or the close fade would start from the full colour (a visible jump up).
     dragBackdrop.current = rootRef.current ? getComputedStyle(rootRef.current).backgroundColor : undefined;
@@ -305,6 +306,7 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
       st.samples = [];
     }
     st.last = now;
+    st.lastDeltaY = event.deltaY;
     if (!st.live || st.spent || pageTimer.current !== null || endDragRef.current) return;
     if (st.timer !== null) window.clearTimeout(st.timer);
     st.timer = window.setTimeout(() => {

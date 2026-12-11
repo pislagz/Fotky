@@ -4,7 +4,7 @@ import { type Page, expect, test } from "@playwright/test";
 // layout, like click-and-drag down does. page.mouse.wheel sends wheel events;
 // fingers down is negative deltaY (natural scrolling).
 const USER = { username: "demo-user", password: "demo-user-pass-1" };
-const SHOTS = process.env.SHOTS_DIR ?? "e2e/screenshots/fix602";
+const SHOTS = process.env.SHOTS_DIR ?? "e2e/screenshots/fix605f";
 
 async function openViewer(page: Page) {
   await page.goto("/");
@@ -142,4 +142,53 @@ test("momentum after swipe-close leaves the grid where it was", async ({ page },
   await page.mouse.move(600, 400);
   await page.mouse.wheel(0, 300);
   await expect.poll(scrollTop).toBeGreaterThan(before + 50);
+});
+
+// #602 round b: a real scroll that starts right after the momentum tail must
+// not be eaten by the guard. Synthetic wheel events never scroll, so the check
+// is that the new gesture's events are not cancelled while the tail's were.
+test("a fresh scroll right after the momentum tail is not suppressed", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "Mac layout only");
+  await openViewer(page);
+  const scrollTop = () => page.getByTestId("desktop-library-grid").evaluate((el) => el.scrollTop);
+  await page.evaluate(() => {
+    const w = window as unknown as { __seen: { phase: string; gone: boolean; prevented: boolean }[]; __phase: string };
+    w.__seen = [];
+    w.__phase = "swipe";
+    document.addEventListener("wheel", (e) =>
+      w.__seen.push({ phase: w.__phase, gone: !document.querySelector('[data-testid="desktop-viewer"]'), prevented: e.defaultPrevented }),
+    );
+  });
+  await page.evaluate(async () => {
+    const w = window as unknown as { __phase: string };
+    const fire = async (deltaY: number, phase: string) => {
+      w.__phase = phase;
+      const at = document.elementFromPoint(innerWidth / 2, innerHeight / 2) ?? document.body;
+      at.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
+      await new Promise((r) => setTimeout(r, 16));
+    };
+    for (let i = 0; i < 8; i++) await fire(-25, "swipe");
+    let d = -40;
+    for (let i = 0; i < 6; i++) {
+      await fire(d, "tail");
+      d *= 0.8;
+    }
+    // New gesture, within 300 ms of the tail: opposite direction (scroll up).
+    for (let i = 0; i < 6; i++) await fire(30 + i * 5, "fresh");
+  });
+  await expect(page.getByTestId("desktop-viewer")).toHaveCount(0, { timeout: 5000 });
+  const seen = await page.evaluate(
+    () => (window as unknown as { __seen: { phase: string; gone: boolean; prevented: boolean }[] }).__seen,
+  );
+  expect(seen.filter((e) => e.phase === "tail" && e.prevented).length).toBeGreaterThan(0);
+  const fresh = seen.filter((e) => e.phase === "fresh" && e.gone);
+  expect(fresh.length).toBeGreaterThan(0);
+  expect(fresh.every((e) => !e.prevented)).toBe(true);
+
+  // And a real wheel scroll within 300 ms of the close scrolls the grid.
+  await page.mouse.move(600, 400);
+  const before = await scrollTop();
+  await page.mouse.wheel(0, 300);
+  await expect.poll(scrollTop).toBeGreaterThan(before + 50);
+  await page.screenshot({ path: `${SHOTS}/fix605f-grid-scrolled-after-close.png` });
 });
