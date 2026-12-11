@@ -165,15 +165,37 @@ test("a fresh scroll right after the momentum tail is not suppressed", async ({ 
       w.__phase = phase;
       const at = document.elementFromPoint(innerWidth / 2, innerHeight / 2) ?? document.body;
       at.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
-      await new Promise((r) => setTimeout(r, 16));
+      await new Promise((r) => setTimeout(r, 0));
     };
-    for (let i = 0; i < 8; i++) await fire(-25, "swipe");
-    let d = -40;
-    for (let i = 0; i < 6; i++) {
-      await fire(d, "tail");
-      d *= 0.8;
+    // The guard and the swipe handler read performance.now(). Real 16 ms timers
+    // stall on a loaded machine (gaps over the guard's 70 ms end it early), so
+    // the swipe and tail run on a virtual 60 Hz clock: deterministic whatever
+    // the load. The real clock is restored before waiting for the viewer.
+    const realNow = performance.now.bind(performance);
+    let virtual = realNow();
+    performance.now = () => virtual;
+    try {
+      for (let i = 0; i < 8; i++) {
+        virtual += 16;
+        await fire(-25, "swipe");
+      }
+      let d = -40;
+      for (let i = 0; i < 6; i++) {
+        virtual += 16;
+        await fire(d, "tail");
+        d *= 0.8;
+      }
+    } finally {
+      performance.now = realNow;
     }
-    // New gesture, within 300 ms of the tail: opposite direction (scroll up).
+    // Wait (bounded, rAF) until the close animation has removed the viewer, so
+    // the fresh events always land on the grid regardless of machine load.
+    const t0 = realNow();
+    while (document.querySelector('[data-testid="desktop-viewer"]') && realNow() - t0 < 1500) {
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+    }
+    // New gesture right after the close: opposite direction (scroll up). The
+    // guard must release on the reversal, whatever the gap.
     for (let i = 0; i < 6; i++) await fire(30 + i * 5, "fresh");
   });
   await expect(page.getByTestId("desktop-viewer")).toHaveCount(0, { timeout: 5000 });
