@@ -33,8 +33,10 @@ for (const scheme of ["light", "dark"] as const) {
         bottom: r.bottom,
         vh: window.innerHeight,
         padBottom: parseFloat(cs.paddingBottom),
-        // #79: the bar is a floating glass capsule drawn on ::before.
-        bg: getComputedStyle(bar, "::before").backgroundColor,
+        // #538: the floating glass capsule is a real .tab-bar__bg element (the bar itself is
+        // transparent and click-through); the page root chain paints the colour under it.
+        bg: getComputedStyle(bar.querySelector(".tab-bar__bg")!).backgroundColor,
+        barBg: cs.backgroundColor,
         html: getComputedStyle(document.documentElement).backgroundColor,
         body: getComputedStyle(document.body).backgroundColor,
         docH: document.documentElement.scrollHeight,
@@ -45,6 +47,7 @@ for (const scheme of ["light", "dark"] as const) {
     // like the iOS 27 tab bar; the indicator itself stays clear of it.
     expect(m.padBottom).toBeGreaterThanOrEqual(24);
     expect(m.bg).not.toBe("rgba(0, 0, 0, 0)");
+    expect(m.barBg).toBe("rgba(0, 0, 0, 0)");
     expect(m.docH).toBeLessThanOrEqual(m.vh);
     const expected = scheme === "dark" ? "rgb(0, 0, 0)" : "rgb(255, 255, 255)";
     expect(m.html).toBe(expected);

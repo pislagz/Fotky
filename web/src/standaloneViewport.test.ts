@@ -18,7 +18,13 @@ describe("standalone viewport", () => {
   it("covers the notch and home indicator area", () => {
     expect(html).toMatch(/name="viewport"[^>]*viewport-fit=cover/);
     expect(html).toMatch(/apple-mobile-web-app-capable" content="yes"/);
-    expect(html).toMatch(/apple-mobile-web-app-status-bar-style" content="black-translucent"/);
+    // #538: static `default` (opaque bar above the page, no iOS scroll-edge blur); iOS
+    // ignores JS changes and tints the bar from the theme-color pair.
+    expect(html).toMatch(/apple-mobile-web-app-status-bar-style" content="default"/);
+    expect(html).toMatch(/<script src="\/early\.js"><\/script>/);
+    expect(html.indexOf("early.js")).toBeGreaterThan(html.indexOf('name="theme-color"'));
+    expect(html).toMatch(/name="theme-color" content="#000000" media="\(prefers-color-scheme: dark\)"/);
+    expect(html).toMatch(/name="theme-color" content="#ffffff" media="\(prefers-color-scheme: light\)"/);
   });
 
   it("pins the mobile shell to the viewport edges, not 100dvh", () => {
