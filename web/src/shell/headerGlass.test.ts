@@ -11,9 +11,9 @@ const rule = (selector: string) => {
 };
 
 describe("iPhone header CSS", () => {
-  it("gives the shared glass button a blur and a tint", () => {
+  it("gives the shared glass button a solid semi-opaque fill and no blur (#538)", () => {
     const glass = rule(".mobile-library__glass-button");
-    expect(glass).toMatch(/backdrop-filter: var\(--blur-/);
+    expect(glass).not.toMatch(/backdrop-filter/);
     expect(glass).toMatch(/background: var\(--glass-button\)/);
   });
 

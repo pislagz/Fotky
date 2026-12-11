@@ -57,7 +57,7 @@ describe("useDismiss", () => {
   it("finishes a zoom-out close under StrictMode's mount, unmount, mount (#267)", async () => {
     mockMotion(false);
     const onClose = vi.fn();
-    const zoomOut = () => ({ finished: Promise.resolve(), cancel: () => {} });
+    const zoomOut = () => ({ finished: Promise.resolve(), reveal: () => {}, cancel: () => {} });
     const { result } = renderHook(() => useDismiss(onClose, zoomOut), { wrapper: StrictMode });
     await act(async () => result.current.dismiss());
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -67,7 +67,7 @@ describe("useDismiss", () => {
     mockMotion(false);
     vi.useFakeTimers();
     const cancel = vi.fn();
-    const zoomOut = () => ({ finished: Promise.resolve(), cancel });
+    const zoomOut = () => ({ finished: Promise.resolve(), reveal: () => {}, cancel });
     const { result, unmount } = renderHook(() => useDismiss(() => {}, zoomOut));
     await act(async () => result.current.dismiss());
     expect(cancel).not.toHaveBeenCalled();
@@ -79,7 +79,7 @@ describe("useDismiss", () => {
     mockMotion(false);
     vi.useFakeTimers();
     const cancel = vi.fn();
-    const zoomOut = () => ({ finished: Promise.resolve(), cancel });
+    const zoomOut = () => ({ finished: Promise.resolve(), reveal: () => {}, cancel });
     const { result } = renderHook(() => useDismiss(() => {}, zoomOut));
     await act(async () => result.current.dismiss());
     act(() => {
