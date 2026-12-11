@@ -201,6 +201,31 @@ describe("close", () => {
     expect((root!.keyframes as { backgroundColor: string[] }).backgroundColor).toEqual(["rgba(0, 0, 0, 0.4)", "transparent"]);
   });
 
+  it("leaves the tile showing for a swipe-down close, hides it for a close from rest (#611)", async () => {
+    const tile = addTile("a", rect(20, 40, 100, 100));
+    render(<Harness id="a" />);
+    await act(async () => finish());
+    act(() => (dismiss as (from: unknown) => void)({ dx: 10, dy: 150, scale: 0.9, clip: { top: 0, right: 0, bottom: 0, left: 0 } }));
+    // The backdrop is already see-through: a hidden tile would be a hole.
+    expect(tile.style.visibility).toBe("");
+    await act(async () => finish());
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the tile again before onClose so the unmount leaves no hidden-tile frame (#611)", async () => {
+    const tile = addTile("a", rect(20, 40, 100, 100));
+    let atClose = "unset";
+    onClose.mockImplementation(() => {
+      atClose = tile.style.visibility;
+    });
+    render(<Harness id="a" />);
+    await act(async () => finish());
+    act(() => dismiss());
+    expect(tile.style.visibility).toBe("hidden");
+    await act(async () => finish());
+    expect(atClose).toBe("");
+  });
+
   it("returns null without a tile so useDismiss plays its fade", () => {
     vi.useFakeTimers();
     render(<Harness id="a" />);

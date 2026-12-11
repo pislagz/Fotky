@@ -4974,6 +4974,29 @@ html.has-app-height .shell--mobile {
   outline: none; /* programmatic focus only; the viewer is not a control */
 }
 
+.shell--mobile :is(
+    .mobile-library__cell-wrap,
+    .mobile-library__row-feature,
+    .album-tile,
+    .hidden-view__cell,
+    .people-grid__item,
+    .period-card
+  ):is(:focus, :focus-visible),
+.shell--mobile :is(
+    .mobile-library__cell-wrap,
+    .mobile-library__row-feature,
+    .album-tile,
+    .hidden-view__cell,
+    .people-grid__item
+  ) *:is(:focus, :focus-visible) {
+  /* #609: the iPhone Photos UI has no focus ring on grid tiles. They are
+     tabIndex=-1 images and WebKit matches :focus-visible on them after a
+     programmatic focus (e.g. returning from the viewer). Phone shell only;
+     the desktop ring is untouched. */
+  outline: none;
+  box-shadow: none;
+}
+
 .sidebar-toggle {
   position: absolute;
   top: 12px; /* centred in the 52px desktop toolbar (#434) */

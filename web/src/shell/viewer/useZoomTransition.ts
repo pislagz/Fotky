@@ -25,6 +25,9 @@ const CHROME_SELECTOR = [
 
 export interface ZoomOut {
   finished: Promise<unknown>;
+  // Give the tile back while the photo still sits on it, one frame before the
+  // Viewer unmounts (#611). Safe to call more than once.
+  reveal: () => void;
   // Drop the animation's hold on the DOM (a Viewer that outlives onClose).
   cancel: () => void;
 }
@@ -143,10 +146,17 @@ export function useZoomTransition({ rootRef, stageRef, item }: Options) {
       for (const bar of root.querySelectorAll(CHROME_SELECTOR)) {
         animations.push(fade(bar, "opacity", getComputedStyle(bar).opacity, "0", ZOOM_CLOSE_MS - 60, "forwards"));
       }
-      const show = hide(tile);
+      // #611: after a swipe-down the backdrop is already see-through and the
+      // photo is away from the tile, so hiding the tile now would open a hole
+      // in the grid until the photo lands. A swipe leaves the tile showing (the
+      // photo is opaque and ends exactly on it); only a close from rest, where
+      // the full-screen photo covers the tile, hides it.
+      const fromRest = from.dx === 0 && from.dy === 0 && from.scale === 1;
+      const show = fromRest ? hide(tile) : () => {};
       const finished = Promise.all(animations.map((a) => a.finished));
       return {
         finished,
+        reveal: show,
         cancel: () => {
           for (const a of animations) a.cancel();
           show();
