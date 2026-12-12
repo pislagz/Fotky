@@ -139,6 +139,22 @@ body {
   background: var(--color-bg);
 }
 
+/* #613: added for a moment by themeColor.ts so iOS re-reads the status bar colour.
+   WebKit needs it fixed, full width, over 10px tall and hit first at the top centre;
+   it reads the declared colour, not pixels, so clipping to (absent) text keeps the
+   strip invisible. No opacity, visibility or backdrop-filter here: those disqualify it. */
+.status-bar-sample {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2147483647;
+  height: 12px;
+  background-color: var(--color-bg);
+  background-clip: text;
+  pointer-events: none;
+}
+
 /* #418: iOS standalone cold start reports a viewport ~59px short. appHeight.ts
    sets --app-height (and this class) only there; everywhere else the rules
    above apply unchanged. */
