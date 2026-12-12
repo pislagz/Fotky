@@ -27,7 +27,39 @@ export function syncThemeColor(): void {
   }
 }
 
+// #613: in the iPhone home-screen app, iOS 26+ does not use theme-color for the strip
+// behind the clock. WebKit samples a fixed element at the top edge, only when a fixed
+// element is added or removed, and a viewport-sized one (our `.shell--mobile`) never
+// replaces a colour it already has (LocalFrameView::fixedContainerEdges). So the strip
+// keeps the launch colour. A short-lived full-width bar is an ordinary candidate: adding
+// it makes WebKit take its colour, and after removal the shell keeps that new colour.
+const RESAMPLE_MS = 500;
+let removeStrip: (() => void) | null = null;
+
+export function resampleStatusBar(): void {
+  if (!document.documentElement.classList.contains("is-standalone")) return;
+  removeStrip?.();
+  const strip = document.createElement("div");
+  strip.className = "status-bar-sample";
+  strip.setAttribute("aria-hidden", "true");
+  document.body.appendChild(strip);
+  const timer = window.setTimeout(() => removeStrip?.(), RESAMPLE_MS);
+  removeStrip = () => {
+    window.clearTimeout(timer);
+    strip.remove();
+    removeStrip = null;
+  };
+}
+
 export function installThemeColor(): void {
   syncThemeColor();
-  window.matchMedia(DARK_QUERY).addEventListener("change", syncThemeColor);
+  window.matchMedia(DARK_QUERY).addEventListener("change", () => {
+    syncThemeColor();
+    resampleStatusBar();
+  });
+  // The switch usually happens in Settings, with the app in the background, where
+  // nothing is rendered and so nothing is sampled: sample again on return.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") resampleStatusBar();
+  });
 }
