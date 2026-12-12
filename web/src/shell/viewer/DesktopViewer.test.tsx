@@ -1034,6 +1034,26 @@ describe("DesktopViewer two-finger swipe (#602)", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("keeps momentum off the grid when Esc closes mid-swipe, but not a scroll after a rest", () => {
+    const wheel = (target: HTMLElement) => {
+      const event = new WheelEvent("wheel", { deltaY: 30, bubbles: true, cancelable: true });
+      Object.defineProperty(event, "timeStamp", { value: clock });
+      fireEvent(target, event);
+      return event.defaultPrevented;
+    };
+    const { stage, onClose } = setup();
+    wheel(stage); // an upward swipe never closes, but its momentum runs on
+    clock += 16;
+    wheel(stage);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    cleanup();
+    clock += 16;
+    expect(wheel(document.body)).toBe(true);
+    clock += 300;
+    expect(wheel(document.body)).toBe(false);
+  });
+
   it("leaves ctrl+wheel to the pinch zoom", () => {
     const { stage, still, onClose } = setup();
     fireEvent.wheel(stage, { deltaY: -10_000, ctrlKey: true });

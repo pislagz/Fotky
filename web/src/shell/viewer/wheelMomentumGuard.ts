@@ -4,17 +4,32 @@
 // by then, so they would scroll the grid under it. Everything up to the end of
 // that momentum is swallowed, and a new gesture is let through at once.
 //
-// Browsers don't expose the gesture phase, so a new gesture is recognised by
-// what momentum never does: pause, turn around, or speed up again after it has
-// begun to decay. Elapsed time is no signal; a tail can outlast any short cap.
+// Browsers don't expose the gesture phase, so it is inferred. Releasing is final
+// (once one event gets through, the browser may make the rest uncancelable), so
+// it needs a sign that the fingers really left the trackpad:
+// - a pause, or
+// - speeding up again after momentum was seen, or after the short gap and slow
+//   restart of fingers being put back down, or
+// - turning around.
+// Slowing down and speeding up alone is no sign: fingers are uneven, and
+// momentum often starts faster than the last finger movement before the lift.
 export const MOMENTUM_GAP_MS = 120; // same quiet gap that ends a swipe in the viewer
+// While the photo is still flying back, resting fingers are likelier than a new
+// scroll of a grid that isn't there yet.
+export const CLOSING_GAP_MS = 250;
 export const MOMENTUM_FAILSAFE_MS = 5000; // only so the grid can never stay blocked
-// Lifting fingers can twitch a pixel or two backwards; more than this is meant.
+// Lifting fingers can twitch a few pixels backwards; more than this is meant.
 const REVERSE_PX = 3;
+const REVERSE_FINGERS_DOWN_PX = 10; // before there is any sign of a lift
 // The decay has begun once this many events in a row stayed below the peak and
-// the speed dropped to this share of it. Before that a rise is the swipe itself.
+// both size and speed dropped to this share of it.
 const DECAY_EVENTS = 4;
 const DECAY_RATIO = 0.7;
+// Fingers don't slow down this long without stopping: it is momentum.
+const MOMENTUM_SEEN_MS = 250;
+// Putting the fingers back down leaves a gap of a few frames, then starts slowly.
+const TOUCH_GAP_MS = 40;
+const TOUCH_SPEED_RATIO = 0.5;
 // A new push rises this far above the slowest point of the decay, for this many
 // events in a row (one tall event is a stalled frame's coalesced deltas).
 const RISE_RATIO = 1.5;
@@ -25,7 +40,7 @@ const RISE_EVENTS = 2;
 // size: it carries the distance the momentum would have covered meanwhile. A
 // tail slower than STALL_MIN_SPEED has simply ended, so any gap is a pause.
 const STALL_MAX_MS = 600;
-const STALL_MIN_SPEED = 0.25; // px/ms, about 4 px per 60 Hz frame
+const STALL_MIN_SPEED = 0.1; // px/ms, under 2 px per 60 Hz frame
 const MOMENTUM_DECAY_MS = 325; // macOS momentum's time constant
 
 export interface MomentumGuard {
@@ -33,53 +48,85 @@ export interface MomentumGuard {
   shouldSuppress(now: number, deltaY: number): boolean;
   // `at` / `deltaY`: time and deltaY of the last event of the closing swipe.
   arm(at: number, deltaY: number): void;
+  // The close animation is over and the grid is what gets scrolled from now on.
+  viewerGone(at: number): void;
   active(): boolean;
 }
 
 export function createMomentumGuard(): MomentumGuard {
   let on = false;
   let armedAt = 0;
+  let goneAt = Infinity;
   let last = 0;
+  let lastSize = 0;
+  let lastSpeed = 0; // px/ms of the previous event
   let direction = 0;
   let reversedPx = 0;
+  let reverseLimit = REVERSE_PX;
   let peak = 0;
+  let peakSpeed = 0;
+  let peakAt = 0;
   let sincePeak = 0;
   let decaying = false;
+  let touched = false; // the fingers seem to have been put back down
   let floor = 0; // smallest delta of the decay
   let floorSpeed = 0; // slowest px/ms of the decay
   let rises = 0;
-  let lastSpeed = 0; // px/ms of the previous event
+
+  function startPeak(now: number, size: number, speed: number) {
+    peak = size;
+    peakSpeed = speed;
+    peakAt = now;
+    sincePeak = 0;
+    decaying = false;
+    touched = false;
+    rises = 0;
+  }
 
   function isMergedMomentum(dt: number, deltaY: number): boolean {
     if (dt >= STALL_MAX_MS || lastSpeed < STALL_MIN_SPEED || Math.sign(deltaY) !== direction) return false;
     const expected = lastSpeed * MOMENTUM_DECAY_MS * (1 - Math.exp(-dt / MOMENTUM_DECAY_MS));
     const size = Math.abs(deltaY);
-    // Fingers still speeding up cover more than the last speed predicts.
-    return size >= expected / 2 && (!decaying || size <= expected * 2);
+    // Before the decay the last speed predicts little: the fingers may have
+    // sped up or slowed down during the stall.
+    return decaying ? size >= expected / 2 && size <= expected * 2 : size >= expected / 4;
   }
 
   // Whether this event shows a new gesture rather than the old one.
   function isNewGesture(now: number, deltaY: number): boolean {
     const dt = now - last;
+    const momentumSeen = decaying && last - peakAt >= MOMENTUM_SEEN_MS;
     last = now;
     if (now - armedAt >= MOMENTUM_FAILSAFE_MS) return true;
-    if (dt >= MOMENTUM_GAP_MS && !isMergedMomentum(dt, deltaY)) return true;
+    const closing = now < goneAt;
+    if (dt >= (closing ? CLOSING_GAP_MS : MOMENTUM_GAP_MS) && !isMergedMomentum(dt, deltaY)) return true;
     if (deltaY === 0) return false;
     if (direction === 0) direction = Math.sign(deltaY);
     const size = Math.abs(deltaY);
     if (Math.sign(deltaY) !== direction) {
+      if (reversedPx === 0) reverseLimit = momentumSeen || touched || dt >= TOUCH_GAP_MS ? REVERSE_PX : REVERSE_FINGERS_DOWN_PX;
       reversedPx += size;
-      return reversedPx > REVERSE_PX;
+      return reversedPx > reverseLimit;
     }
     reversedPx = 0;
 
     const speed = size / Math.max(dt, 4);
+    const growing = size >= lastSize;
+    const slowRestart = dt >= TOUCH_GAP_MS && speed <= lastSpeed * TOUCH_SPEED_RATIO;
+    lastSize = size;
     lastSpeed = speed;
+    if (slowRestart && !momentumSeen) {
+      decaying = true;
+      touched = true;
+      floor = size;
+      floorSpeed = speed;
+      rises = 0;
+      return false;
+    }
     if (!decaying) {
-      if (size >= peak) {
-        peak = size;
-        sincePeak = 0;
-      } else if (++sincePeak >= DECAY_EVENTS && size <= peak * DECAY_RATIO) {
+      // Both must drop: an event merged by a stall is tall but not fast.
+      if (size >= peak || speed >= peakSpeed) startPeak(now, size, speed);
+      else if (++sincePeak >= DECAY_EVENTS && size <= peak * DECAY_RATIO && speed <= peakSpeed * DECAY_RATIO) {
         decaying = true;
         floor = size;
         floorSpeed = speed;
@@ -92,21 +139,27 @@ export function createMomentumGuard(): MomentumGuard {
     rises = rose ? rises + 1 : 0;
     floor = Math.min(floor, size);
     floorSpeed = Math.min(floorSpeed, speed);
-    return rises >= RISE_EVENTS;
+    if (rises < RISE_EVENTS) return false;
+    // Fingers speed up gradually; the hand-over to momentum is one jump.
+    if (momentumSeen || (touched && growing && !closing)) return true;
+    startPeak(now, size, speed); // still the closing gesture, speeding up again
+    return false;
   }
 
   return {
     arm(at, deltaY) {
       on = true;
       armedAt = at;
+      goneAt = Infinity;
       last = at;
+      lastSize = Math.abs(deltaY);
+      lastSpeed = lastSize / 16;
       direction = Math.sign(deltaY);
       reversedPx = 0;
-      peak = Math.abs(deltaY);
-      sincePeak = 0;
-      decaying = false;
-      rises = 0;
-      lastSpeed = Math.abs(deltaY) / 16;
+      startPeak(at, lastSize, lastSpeed);
+    },
+    viewerGone(at) {
+      goneAt = at;
     },
     active: () => on,
     shouldSuppress(now, deltaY) {
@@ -137,6 +190,19 @@ export function suppressWheelMomentum(lastEventAt: number, lastDeltaY: number): 
   if (listening) return;
   listening = true;
   window.addEventListener("wheel", onWheel, { capture: true, passive: false });
+}
+
+// Call when something other than a swipe closes the viewer (Esc, the close
+// button, Back), with its last wheel event: a swipe that did not close it can
+// still have momentum running.
+export function suppressOngoingWheel(lastEventAt: number, lastDeltaY: number): void {
+  if (guard.active() || lastDeltaY === 0 || performance.now() - lastEventAt >= MOMENTUM_GAP_MS) return;
+  suppressWheelMomentum(lastEventAt, lastDeltaY);
+}
+
+// Call when the viewer unmounts.
+export function wheelMomentumViewerGone(): void {
+  guard.viewerGone(performance.now());
 }
 
 export function wheelMomentumActive(): boolean {

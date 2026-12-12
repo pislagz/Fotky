@@ -1,5 +1,5 @@
 import { type ZoomFrame, dragFrame } from "./zoomTransition";
-import { suppressWheelMomentum } from "./wheelMomentumGuard";
+import { suppressOngoingWheel, suppressWheelMomentum, wheelMomentumViewerGone } from "./wheelMomentumGuard";
 import { flowBusy } from "../export/exportModel";
 import { flushSync } from "react-dom";
 import { type CSSProperties, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
@@ -68,7 +68,10 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
     [zoomOut],
   );
   const { closing, dismiss } = useDismiss<ZoomFrame>(onCloseNow, zoomOutFromDrag);
-  const onClose = useCallback(() => dismiss(), [dismiss]);
+  const onClose = useCallback(() => {
+    suppressOngoingWheel(swipe.current.lastEventAt, swipe.current.lastDeltaY);
+    dismiss();
+  }, [dismiss]);
   const linkShared = useLibraryShared(libraryId);
   const { detail, failed: detailFailed } = useAssetDetailState(libraryId, item?.id ?? null);
   const lastTitle = useRef<ViewerTitle | null>(null);
@@ -353,7 +356,11 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
     stage.addEventListener("wheel", listener, { passive: false });
     return () => {
       stage.removeEventListener("wheel", listener);
-      if (swipe.current.timer !== null) window.clearTimeout(swipe.current.timer);
+      const st = swipe.current;
+      if (st.timer !== null) window.clearTimeout(st.timer);
+      // Back and route changes unmount without dismissing first.
+      suppressOngoingWheel(st.lastEventAt, st.lastDeltaY);
+      wheelMomentumViewerGone();
     };
   }, []);
 

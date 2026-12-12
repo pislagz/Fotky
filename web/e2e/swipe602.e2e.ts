@@ -95,12 +95,13 @@ test("momentum after swipe-close leaves the grid where it was", async ({ page },
   const before = await scrollTop();
 
   // The whole gesture as a Mac sends it: the fingers are still speeding up when
-  // the photo closes (100 px), then about 1.4 s of decaying momentum. Headless
+  // the photo closes (100 px), slow down before they lift, then about 1.4 s of
+  // momentum that starts faster than they left off. Headless
   // Playwright wheel calls are too slow and uneven to model a trackpad, so the
   // events are synthetic with exact 60 Hz timestamps. Synthetic events never
   // scroll, so what counts is that every single one is cancelled.
   const seen = await page.evaluate(async () => {
-    const deltas = [-10, -20, -30, -40, -50, -60, -70, -80];
+    const deltas = [-10, -20, -30, -40, -50, -60, -70, -80, -60, -40, -25, -12];
     for (let d = 82; d >= 1; d *= 0.95) deltas.push(-Math.round(d));
     const out: { i: number; deltaY: number; gone: boolean; prevented: boolean }[] = [];
     let stamp = performance.now();
@@ -144,8 +145,8 @@ for (const { name, deltas, swallowed } of [
     const seen = await page.evaluate(async (fresh) => {
       const out: { phase: string; gone: boolean; prevented: boolean }[] = [];
       // Real 16 ms timers stall on a loaded machine, so the gesture runs on a
-      // virtual clock: the swipe handler reads performance.now(), the guard the
-      // event's timeStamp.
+      // virtual clock: the swipe handler and the viewer's unmount read
+      // performance.now(), the guard the event's timeStamp.
       const realNow = performance.now.bind(performance);
       let virtual = realNow();
       const fire = async (deltaY: number, phase: string, dt = 16) => {
@@ -162,17 +163,17 @@ for (const { name, deltas, swallowed } of [
       try {
         for (let i = 0; i < 8; i++) await fire(-25, "swipe");
         for (let i = 0, d = -40; i < 6; i++, d *= 0.8) await fire(d, "tail");
+        // Wait (bounded) until the close animation has removed the viewer, so the
+        // fresh events land on the grid. The virtual clock stands still meanwhile.
+        const t0 = realNow();
+        while (document.querySelector('[data-testid="desktop-viewer"]') && realNow() - t0 < 5000) {
+          await new Promise((r) => requestAnimationFrame(() => r(null)));
+        }
+        // 60 ms to put the fingers back down: too short to count as a pause.
+        for (const [i, deltaY] of fresh.entries()) await fire(deltaY, "fresh", i === 0 ? 60 : 16);
       } finally {
         performance.now = realNow;
       }
-      // Wait (bounded) until the close animation has removed the viewer, so the
-      // fresh events land on the grid. The virtual clock stands still meanwhile.
-      const t0 = realNow();
-      while (document.querySelector('[data-testid="desktop-viewer"]') && realNow() - t0 < 5000) {
-        await new Promise((r) => requestAnimationFrame(() => r(null)));
-      }
-      // 60 ms to put the fingers back down: too short to count as a pause.
-      for (const [i, deltaY] of fresh.entries()) await fire(deltaY, "fresh", i === 0 ? 60 : 16);
       return out;
     }, deltas);
     expect(seen.filter((e) => e.phase === "tail").every((e) => e.prevented)).toBe(true);
