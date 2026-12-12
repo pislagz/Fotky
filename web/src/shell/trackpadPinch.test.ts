@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installBlockPageZoom } from "./blockPageZoom";
 import {
+  GRID_WHEEL_ZOOM_RATE,
   PINCH_MAX_SCALE,
   PINCH_SETTLE_MS,
   createPinchSession,
@@ -86,6 +87,15 @@ describe("wheelFactor", () => {
     expect(wheelFactor(10)).toBeLessThan(1);
     expect(wheelFactor(0)).toBe(1);
     expect(wheelFactor(-1, 1)).toBeCloseTo(wheelFactor(-16));
+  });
+
+  it("gives back the exact scale the browser encoded as -100 * ln(scale) (#615)", () => {
+    for (const scale of [0.6, 0.98, 1.02, 1.5, 2.5]) expect(wheelFactor(-100 * Math.log(scale))).toBeCloseTo(scale, 10);
+  });
+
+  it("keeps a ctrl + mouse wheel notch and the grid on the gentler rate", () => {
+    expect(wheelFactor(-100)).toBeCloseTo(Math.exp(0.5));
+    expect(wheelFactor(-20, 0, GRID_WHEEL_ZOOM_RATE)).toBeCloseTo(Math.exp(0.1));
   });
 });
 

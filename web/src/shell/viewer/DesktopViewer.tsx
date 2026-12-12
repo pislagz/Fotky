@@ -1,5 +1,6 @@
 import { flowBusy } from "../export/exportModel";
 import { type CSSProperties, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { AssetListItem } from "../../api";
 import { assetAlt } from "../assetAlt";
 import { Icon } from "../icons";
@@ -21,7 +22,7 @@ import { useZoomTransition } from "./useZoomTransition";
 import { gridThumbUrl, previewThumbUrl } from "./mediaUrls";
 import { ViewerStill } from "./ViewerStill";
 import * as g from "./gestures";
-import { listenTrackpadPinch, PINCH_SMOOTH_MS } from "../trackpadPinch";
+import { type TrackpadPinch, listenTrackpadPinch } from "../trackpadPinch";
 import { formatShortPlaceName } from "./viewerInfo";
 import { type ViewerTitle, formatDesktopTitle } from "./viewerTitle";
 import { useChromeVisibility } from "./useChromeVisibility";
@@ -201,49 +202,31 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
     setView((value) => g.toggleZoom(value, { x: event.clientX - centre.x, y: event.clientY - centre.y }, fit, box));
   }
 
-  // #457/#475: trackpad pinch (ctrl+wheel, or Safari gesture events) zooms
-  // about the pointer. Each event moves a target scale in proportion to the
-  // fingers; the picture eases toward it every frame (time constant
-  // PINCH_SMOOTH_MS), so it tracks the pinch instead of jumping per event.
+  // #457/#615: trackpad pinch (ctrl+wheel, or Safari gesture events) zooms
+  // about the pointer, 1:1 with the fingers: every event is applied in full and
+  // drawn at once (flushSync), with no easing. The flush also keeps viewRef
+  // current when several events arrive within one frame.
+  function onPinch({ factor, clientX, clientY }: TrackpadPinch) {
+    if (pageTimer.current !== null) return;
+    const { box, centre, fit } = geometry();
+    const scaleTo = g.clampZoom(viewRef.current.scale * factor);
+    const focal = { x: clientX - centre.x, y: clientY - centre.y };
+    flushSync(() => {
+      setAnimating(false);
+      setView(scaleTo <= g.ZOOM_MIN ? g.FIT : g.zoomView(viewRef.current, scaleTo, focal, fit, box));
+    });
+  }
+  const onPinchRef = useRef(onPinch);
+  onPinchRef.current = onPinch;
   // Added natively (not onWheel) because React's wheel listener is passive and
-  // cannot stop the browser zooming the whole page.
-  const pinchRef = useRef<{ target: number; focal: g.Point; raf: number | null; last: number }>({
-    target: 1,
-    focal: { x: 0, y: 0 },
-    raf: null,
-    last: 0,
-  });
-  useEffect(() => () => {
-    if (pinchRef.current.raf !== null) cancelAnimationFrame(pinchRef.current.raf);
-  }, []);
+  // cannot stop the browser zooming the whole page. Attached once, not per
+  // render: the listener holds Safari's running scale for the whole gesture.
+  const hasItem = item !== undefined;
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
-    const pinch = pinchRef.current;
-    const frame = (now: number) => {
-      const { box, fit } = geometry();
-      const current = viewRef.current;
-      const dt = Math.min(64, now - pinch.last);
-      pinch.last = now;
-      const gap = Math.log(pinch.target / current.scale);
-      const done = Math.abs(gap) < 0.002;
-      const scale = done ? pinch.target : current.scale * Math.exp(gap * (1 - Math.exp(-dt / PINCH_SMOOTH_MS)));
-      const next = g.zoomView(current, scale, pinch.focal, fit, box);
-      setView(next.scale <= g.ZOOM_MIN ? g.FIT : next);
-      pinch.raf = done ? null : requestAnimationFrame(frame);
-    };
-    return listenTrackpadPinch(stage, ({ factor, clientX, clientY }) => {
-      const { centre } = geometry();
-      pinch.focal = { x: clientX - centre.x, y: clientY - centre.y };
-      setAnimating(false);
-      if (pinch.raf === null) {
-        pinch.target = viewRef.current.scale;
-        pinch.last = performance.now();
-        pinch.raf = requestAnimationFrame(frame);
-      }
-      pinch.target = g.clampZoom(pinch.target * factor);
-    });
-  });
+    return listenTrackpadPinch(stage, (pinch) => onPinchRef.current(pinch));
+  }, [hasItem]);
 
   // #267: the drag follows the mouse on the window, so leaving the stage
   // mid-drag still pans (clamped at the edge) instead of freezing the photo.
