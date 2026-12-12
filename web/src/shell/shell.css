@@ -2585,6 +2585,20 @@ html.has-app-height .shell--mobile {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
+  flex-direction: column;
+  background: var(--color-bg-window);
+}
+
+/* #601: the vertical track would end on the window's last pixel, where macOS
+   shows the resize cursor and the thumb can't be grabbed. Like Mac Photos'
+   empty horizontal scrollbar, a thumbless track exactly as tall as the
+   vertical scrollbar is wide (measured in DesktopLibrary) ends it above. */
+.desktop-library__track-strip {
+  flex: 0 0 var(--scrollbar-track-size, 15px);
+  height: var(--scrollbar-track-size, 15px);
+  box-sizing: border-box;
+  border-top: 1px solid var(--color-separator);
+  background: var(--color-bg-window);
 }
 
 .desktop-library__filter-pill {
@@ -7129,4 +7143,10 @@ textarea,
 
 .app-icon__note {
   font-size: var(--font-size-caption);
+}
+
+/* #601: a photo that is not loaded yet, in the full-height Library grid. */
+.library-placeholder-cell {
+  background: var(--color-placeholder);
+  flex: none;
 }
