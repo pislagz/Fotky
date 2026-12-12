@@ -180,13 +180,16 @@ test("photos open fitted, zoom out stops at fit, zoomed pan is clamped in both a
     };
     const panned = await dragBy(-40, -40);
     expect(panned.x).toBeLessThan(zoomed.x);
-    expect(panned.y).toBeLessThan(zoomed.y);
+    const stage = (await page.locator('[data-testid$="-viewer-stage"]').boundingBox())!;
+    // A landscape photo at 2.5x can be shorter than the full-screen phone stage (#616).
+    if (zoomed.rect.h > stage.height) expect(panned.y).toBeLessThan(zoomed.y);
+    else expect(panned.y).toBe(0);
 
     // Far past the edge: the photo's top-left stops at the stage's top-left
-    // (below the top bar) on every axis where it overflows -- no empty gap.
-    const stage = (await page.locator('[data-testid$="-viewer-stage"]').boundingBox())!;
+    // on every axis where it overflows -- no empty gap. On the phone the drag
+    // stays mostly sideways: a long pull down past the edge closes (#616).
     let edge = panned;
-    for (let i = 0; i < 6; i++) edge = await dragBy(fit.vw, fit.vh);
+    for (let i = 0; i < 6; i++) edge = await dragBy(fit.vw, mobile ? 150 : fit.vh);
     if (edge.rect.w > stage.width) expect(Math.abs(edge.rect.x - stage.x)).toBeLessThanOrEqual(1);
     if (edge.rect.h > stage.height) expect(Math.abs(edge.rect.y - stage.y)).toBeLessThanOrEqual(1);
     expect(edge.rect.w > stage.width || edge.rect.h > stage.height).toBe(true);

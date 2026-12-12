@@ -17,14 +17,14 @@ import {
 const photo = (width: number, height: number) => ({ width, height, is_video: false, duration: null });
 
 describe("filmstrip geometry (#221)", () => {
-  it("sizes the current photo as 44 px x aspect, clamped 34-88", () => {
-    expect(currentWidth(photo(4, 3), 390)).toBeCloseTo((44 * 4) / 3);
-    expect(currentWidth(photo(400, 100), 390)).toBe(88);
+  it("sizes the current photo as 38 px x aspect, clamped 34-76", () => {
+    expect(currentWidth(photo(4, 3), 390)).toBeCloseTo((38 * 4) / 3);
+    expect(currentWidth(photo(400, 100), 390)).toBe(76);
     expect(currentWidth(photo(10, 100), 390)).toBe(34);
-    expect(currentWidth(photo(0, 0), 390)).toBe(44);
-    // Neighbours are close to square (3:4 to 1:1).
-    expect(SLIT_WIDTH / STRIP_HEIGHT).toBeGreaterThanOrEqual(0.75);
-    expect(SLIT_WIDTH / STRIP_HEIGHT).toBeLessThanOrEqual(1);
+    expect(currentWidth(photo(0, 0), 390)).toBe(38);
+    // #616: iOS Photos neighbours are 28 x 38, and the current one is always wider.
+    expect([SLIT_WIDTH, STRIP_HEIGHT]).toEqual([28, 38]);
+    expect(currentWidth(photo(9, 16), 390)).toBeGreaterThan(SLIT_WIDTH);
   });
 
   it("sizes a video cell 90 + 6 px per second, capped at 55% of the strip", () => {
