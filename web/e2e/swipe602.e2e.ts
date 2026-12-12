@@ -94,48 +94,34 @@ test("momentum after swipe-close leaves the grid where it was", async ({ page },
   // The position the photo opened from (Playwright's click may scroll the tile first).
   const before = await scrollTop();
 
-  // The whole gesture in page time at 60 Hz: 8 swipe events (closes the photo)
-  // then a 20-event decaying momentum tail. Headless Playwright wheel calls are
-  // too slow and uneven to model a trackpad, and untrusted events never scroll,
-  // so the assertions are that the tail is cancelled once the viewer is gone
-  // (the guard's job) and that the grid has not moved.
-  await page.evaluate(() => {
-    const w = window as unknown as { __tail: { t: number; gone: boolean; prevented: boolean }[] };
-    w.__tail = [];
-    document.addEventListener("wheel", (e) =>
-      w.__tail.push({ t: Math.round(performance.now()), gone: !document.querySelector('[data-testid="desktop-viewer"]'), prevented: e.defaultPrevented }),
-    );
-  });
-  await page.evaluate(async () => {
-    const deltas: number[] = Array(8).fill(-25);
-    let d = -40;
-    for (let i = 0; i < 20; i++) {
-      deltas.push(d);
-      d *= 0.82;
-    }
-    for (const deltaY of deltas) {
+  // The whole gesture as a Mac sends it: the fingers are still speeding up when
+  // the photo closes (100 px), then about 1.4 s of decaying momentum. Headless
+  // Playwright wheel calls are too slow and uneven to model a trackpad, so the
+  // events are synthetic with exact 60 Hz timestamps. Synthetic events never
+  // scroll, so what counts is that every single one is cancelled.
+  const seen = await page.evaluate(async () => {
+    const deltas = [-10, -20, -30, -40, -50, -60, -70, -80];
+    for (let d = 82; d >= 1; d *= 0.95) deltas.push(-Math.round(d));
+    const out: { i: number; deltaY: number; gone: boolean; prevented: boolean }[] = [];
+    let stamp = performance.now();
+    for (const [i, deltaY] of deltas.entries()) {
+      stamp += 16;
       const at = document.elementFromPoint(innerWidth / 2, innerHeight / 2) ?? document.body;
-      at.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
+      const event = new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true });
+      Object.defineProperty(event, "timeStamp", { value: stamp });
+      const gone = !document.querySelector('[data-testid="desktop-viewer"]');
+      at.dispatchEvent(event);
+      out.push({ i, deltaY, gone, prevented: event.defaultPrevented });
       await new Promise((r) => setTimeout(r, 16));
     }
+    return out;
   });
   await expect(page.getByTestId("desktop-viewer")).toHaveCount(0, { timeout: 5000 });
+  // Much of the tail reached the grid itself, and none of it got through.
+  expect(seen.filter((e) => e.gone).length).toBeGreaterThan(20);
+  expect(seen.filter((e) => !e.prevented)).toEqual([]);
   await page.waitForTimeout(300);
   expect(Math.abs((await scrollTop()) - before)).toBeLessThanOrEqual(1);
-  const seen = await page.evaluate(() => (window as unknown as { __tail: { t: number; gone: boolean; prevented: boolean }[] }).__tail);
-  expect(seen.length).toBe(28);
-  // Once the guard has cancelled an event, every next event within its gap must
-  // be cancelled too. (Headless frames can stall longer than the gap, which a
-  // trackpad's steady stream never does; a stall legitimately ends the guard.)
-  let engaged = false;
-  let leaked = 0;
-  seen.forEach((e, i) => {
-    if (i > 0 && e.t - seen[i - 1].t >= 150) engaged = false;
-    if (!e.gone) return;
-    if (e.prevented) engaged = true;
-    else if (engaged) leaked++;
-  });
-  expect(leaked).toBe(0);
   await page.screenshot({ path: `${SHOTS}/fix605c-grid-after-close.png` });
 
   // A new gesture after the momentum has ended scrolls the grid.
@@ -144,73 +130,61 @@ test("momentum after swipe-close leaves the grid where it was", async ({ page },
   await expect.poll(scrollTop).toBeGreaterThan(before + 50);
 });
 
-// #602 round b: a real scroll that starts right after the momentum tail must
-// not be eaten by the guard. Synthetic wheel events never scroll, so the check
-// is that the new gesture's events are not cancelled while the tail's were.
-test("a fresh scroll right after the momentum tail is not suppressed", async ({ page }, info) => {
-  test.skip(info.project.name !== "desktop", "Mac layout only");
-  await openViewer(page);
-  const scrollTop = () => page.getByTestId("desktop-library-grid").evaluate((el) => el.scrollTop);
-  await page.evaluate(() => {
-    const w = window as unknown as { __seen: { phase: string; gone: boolean; prevented: boolean }[]; __phase: string };
-    w.__seen = [];
-    w.__phase = "swipe";
-    document.addEventListener("wheel", (e) =>
-      w.__seen.push({ phase: w.__phase, gone: !document.querySelector('[data-testid="desktop-viewer"]'), prevented: e.defaultPrevented }),
-    );
-  });
-  await page.evaluate(async () => {
-    const w = window as unknown as { __phase: string };
-    const fire = async (deltaY: number, phase: string) => {
-      w.__phase = phase;
-      const at = document.elementFromPoint(innerWidth / 2, innerHeight / 2) ?? document.body;
-      at.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
-      await new Promise((r) => setTimeout(r, 0));
-    };
-    // The guard and the swipe handler read performance.now(). Real 16 ms timers
-    // stall on a loaded machine (gaps over the guard's 70 ms end it early), so
-    // the swipe and tail run on a virtual 60 Hz clock: deterministic whatever
-    // the load. The real clock is restored before waiting for the viewer.
-    const realNow = performance.now.bind(performance);
-    let virtual = realNow();
-    performance.now = () => virtual;
-    try {
-      for (let i = 0; i < 8; i++) {
-        virtual += 16;
-        await fire(-25, "swipe");
+// #602: a real scroll that starts during the momentum tail, without waiting for
+// it to run out, must not be eaten by the guard. `swallowed` is how many events
+// it may take to tell the new gesture from the old one.
+for (const { name, deltas, swallowed } of [
+  { name: "the other way", deltas: [30, 35, 40, 45, 50, 55], swallowed: 0 },
+  { name: "the same way", deltas: [-1, -3, -6, -10, -15, -20], swallowed: 2 },
+]) {
+  test(`a fresh scroll ${name} right after the swipe is not suppressed`, async ({ page }, info) => {
+    test.skip(info.project.name !== "desktop", "Mac layout only");
+    await openViewer(page);
+    const scrollTop = () => page.getByTestId("desktop-library-grid").evaluate((el) => el.scrollTop);
+    const seen = await page.evaluate(async (fresh) => {
+      const out: { phase: string; gone: boolean; prevented: boolean }[] = [];
+      // Real 16 ms timers stall on a loaded machine, so the gesture runs on a
+      // virtual clock: the swipe handler reads performance.now(), the guard the
+      // event's timeStamp.
+      const realNow = performance.now.bind(performance);
+      let virtual = realNow();
+      const fire = async (deltaY: number, phase: string, dt = 16) => {
+        virtual += dt;
+        const at = document.elementFromPoint(innerWidth / 2, innerHeight / 2) ?? document.body;
+        const event = new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true });
+        Object.defineProperty(event, "timeStamp", { value: virtual });
+        const gone = !document.querySelector('[data-testid="desktop-viewer"]');
+        at.dispatchEvent(event);
+        out.push({ phase, gone, prevented: event.defaultPrevented });
+        await new Promise((r) => setTimeout(r, 0));
+      };
+      performance.now = () => virtual;
+      try {
+        for (let i = 0; i < 8; i++) await fire(-25, "swipe");
+        for (let i = 0, d = -40; i < 6; i++, d *= 0.8) await fire(d, "tail");
+      } finally {
+        performance.now = realNow;
       }
-      let d = -40;
-      for (let i = 0; i < 6; i++) {
-        virtual += 16;
-        await fire(d, "tail");
-        d *= 0.8;
+      // Wait (bounded) until the close animation has removed the viewer, so the
+      // fresh events land on the grid. The virtual clock stands still meanwhile.
+      const t0 = realNow();
+      while (document.querySelector('[data-testid="desktop-viewer"]') && realNow() - t0 < 5000) {
+        await new Promise((r) => requestAnimationFrame(() => r(null)));
       }
-    } finally {
-      performance.now = realNow;
-    }
-    // Wait (bounded, rAF) until the close animation has removed the viewer, so
-    // the fresh events always land on the grid regardless of machine load.
-    const t0 = realNow();
-    while (document.querySelector('[data-testid="desktop-viewer"]') && realNow() - t0 < 1500) {
-      await new Promise((r) => requestAnimationFrame(() => r(null)));
-    }
-    // New gesture right after the close: opposite direction (scroll up). The
-    // guard must release on the reversal, whatever the gap.
-    for (let i = 0; i < 6; i++) await fire(30 + i * 5, "fresh");
-  });
-  await expect(page.getByTestId("desktop-viewer")).toHaveCount(0, { timeout: 5000 });
-  const seen = await page.evaluate(
-    () => (window as unknown as { __seen: { phase: string; gone: boolean; prevented: boolean }[] }).__seen,
-  );
-  expect(seen.filter((e) => e.phase === "tail" && e.prevented).length).toBeGreaterThan(0);
-  const fresh = seen.filter((e) => e.phase === "fresh" && e.gone);
-  expect(fresh.length).toBeGreaterThan(0);
-  expect(fresh.every((e) => !e.prevented)).toBe(true);
+      // 60 ms to put the fingers back down: too short to count as a pause.
+      for (const [i, deltaY] of fresh.entries()) await fire(deltaY, "fresh", i === 0 ? 60 : 16);
+      return out;
+    }, deltas);
+    expect(seen.filter((e) => e.phase === "tail").every((e) => e.prevented)).toBe(true);
+    const freshSeen = seen.filter((e) => e.phase === "fresh");
+    expect(freshSeen.every((e) => e.gone)).toBe(true);
+    expect(freshSeen.map((e) => e.prevented)).toEqual(deltas.map((_, i) => i < swallowed));
 
-  // And a real wheel scroll within 300 ms of the close scrolls the grid.
-  await page.mouse.move(600, 400);
-  const before = await scrollTop();
-  await page.mouse.wheel(0, 300);
-  await expect.poll(scrollTop).toBeGreaterThan(before + 50);
-  await page.screenshot({ path: `${SHOTS}/fix605f-grid-scrolled-after-close.png` });
-});
+    // And a real wheel scroll moves the grid.
+    await page.mouse.move(600, 400);
+    const before = await scrollTop();
+    await page.mouse.wheel(0, 300);
+    await expect.poll(scrollTop).toBeGreaterThan(before + 50);
+    if (swallowed === 0) await page.screenshot({ path: `${SHOTS}/fix605f-grid-scrolled-after-close.png` });
+  });
+}

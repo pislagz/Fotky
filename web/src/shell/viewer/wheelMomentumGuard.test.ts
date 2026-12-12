@@ -1,75 +1,138 @@
 import { describe, expect, it } from "vitest";
-import { MOMENTUM_GAP_MS, MOMENTUM_MAX_MS, createMomentumGuard } from "./wheelMomentumGuard";
+import { MOMENTUM_FAILSAFE_MS, MOMENTUM_GAP_MS, createMomentumGuard, suppressWheelMomentum } from "./wheelMomentumGuard";
 
 // Natural scrolling: fingers down is negative deltaY.
+function harness(lastSwipeDelta = -20) {
+  const guard = createMomentumGuard();
+  let t = 1000;
+  guard.arm(t, lastSwipeDelta);
+  return {
+    guard,
+    // Feeds deltas `dt` ms apart; returns which were suppressed.
+    feed(deltas: number[], dt = 16) {
+      return deltas.map((d) => guard.shouldSuppress((t += dt), d));
+    },
+  };
+}
+// A macOS-like tail: whole pixels, decaying from `from` to 1.
+function tail(from: number, decay = 0.95): number[] {
+  const out: number[] = [];
+  for (let d = from; d >= 1; d *= decay) out.push(-Math.round(d));
+  return out;
+}
+const all = (seen: boolean[]) => seen.every(Boolean);
+
 describe("momentum guard", () => {
   it("does nothing until armed", () => {
     expect(createMomentumGuard().shouldSuppress(100, -10)).toBe(false);
   });
 
-  it("suppresses a decaying tail in the swipe's direction", () => {
-    const g = createMomentumGuard();
-    g.arm(0, -40);
-    let t = 0;
-    let d = -40;
-    for (let i = 0; i < 15; i++) {
-      t += 16;
-      d *= 0.85;
-      expect(g.shouldSuppress(t, d)).toBe(true);
-    }
-    expect(g.active()).toBe(true);
+  it("swallows the rest of a swipe that is still speeding up, then its whole tail", () => {
+    const { guard, feed } = harness(-20);
+    expect(all(feed([-28, -41, -60, -75, -80]))).toBe(true);
+    const momentum = tail(82);
+    expect(momentum.length * 16).toBeGreaterThan(1000); // well past the old 400 ms cap
+    expect(all(feed(momentum))).toBe(true);
+    expect(guard.active()).toBe(true);
   });
 
-  it("tolerates a one-unit jitter in the tail", () => {
-    const g = createMomentumGuard();
-    g.arm(0, -3);
-    expect(g.shouldSuppress(16, -2)).toBe(true);
-    expect(g.shouldSuppress(32, -3)).toBe(true);
+  it("swallows a tail at 120 Hz", () => {
+    expect(all(harness(-30).feed(tail(40, 0.975), 8))).toBe(true);
   });
 
-  it("releases at once on a new, stronger gesture right after the tail", () => {
-    const g = createMomentumGuard();
-    g.arm(0, -40);
-    expect(g.shouldSuppress(16, -30)).toBe(true);
-    expect(g.shouldSuppress(32, -20)).toBe(true);
-    expect(g.shouldSuppress(48, -60)).toBe(false);
-    expect(g.active()).toBe(false);
-    expect(g.shouldSuppress(64, -80)).toBe(false);
+  it("tolerates one-unit jitter at the end of the tail", () => {
+    const { feed } = harness(-10);
+    expect(all(feed([...tail(10, 0.8), -1, -2, -1, -2, -2, -1, -1]))).toBe(true);
   });
 
-  it("releases on a direction change", () => {
-    const g = createMomentumGuard();
-    g.arm(0, -20);
-    expect(g.shouldSuppress(16, -10)).toBe(true);
-    expect(g.shouldSuppress(32, 8)).toBe(false);
-    expect(g.active()).toBe(false);
+  it("tolerates stalls that coalesce several events into one", () => {
+    const { feed } = harness(-40);
+    expect(all(feed([-38, -35, -32, -29, -26, -24, -22]))).toBe(true);
+    expect(all(feed([-60, -54], 48))).toBe(true);
+    expect(all(feed([-16, -15, -14]))).toBe(true);
   });
 
-  it("releases after a pause, and stays off", () => {
-    const g = createMomentumGuard();
-    g.arm(0, -20);
-    expect(g.shouldSuppress(16, -10)).toBe(true);
-    expect(g.shouldSuppress(16 + MOMENTUM_GAP_MS, -5)).toBe(false);
-    expect(g.shouldSuppress(16 + MOMENTUM_GAP_MS + 10, -4)).toBe(false);
+  it("ignores a tiny backwards twitch as the fingers lift", () => {
+    expect(all(harness(-30).feed([-20, 1, 1, -22, -20, -18]))).toBe(true);
   });
 
-  it("measures the gap from the swipe's last event, not from arming", () => {
-    const g = createMomentumGuard();
-    g.arm(0, -20); // swipe ended at t=0 (timer close fires later)
-    expect(g.shouldSuppress(MOMENTUM_GAP_MS + 50, -10)).toBe(false);
+  it("releases on a real direction change", () => {
+    const { guard, feed } = harness(-20);
+    expect(feed([-18, -16, 8])).toEqual([true, true, false]);
+    expect(guard.active()).toBe(false);
   });
 
-  it("stops at the hard cap even if a slow decay never pauses", () => {
-    const g = createMomentumGuard();
-    g.arm(0, -400);
-    let t = 0;
-    let d = -400;
-    while (t < MOMENTUM_MAX_MS - 16) {
-      t += 16;
-      d *= 0.98;
-      expect(g.shouldSuppress(t, d)).toBe(true);
-    }
-    expect(g.shouldSuppress(MOMENTUM_MAX_MS, d)).toBe(false);
-    expect(g.shouldSuppress(MOMENTUM_MAX_MS + 16, d)).toBe(false);
+  it("releases within a few events when the opposite scroll starts gently", () => {
+    expect(harness(-20).feed([-18, -16, 1, 2, 4])).toEqual([true, true, true, true, false]);
+  });
+
+  it("releases on a second, harder push in the same direction, and stays off", () => {
+    const { feed } = harness(-40);
+    expect(all(feed([-36, -32, -28, -24, -20]))).toBe(true);
+    expect(feed([-60, -80, -70, -20])).toEqual([true, false, false, false]);
+  });
+
+  it("releases on a gentle new scroll in the same direction without waiting for a pause", () => {
+    const { feed } = harness(-40);
+    expect(all(feed([-36, -32, -28, -24, -20, -17]))).toBe(true);
+    expect(feed([-1, -2, -3, -4, -4])).toEqual([true, true, true, false, false]);
+  });
+
+  it("releases on the first event after a pause, and stays off", () => {
+    const { feed } = harness(-20);
+    expect(all(feed([-18, -15]))).toBe(true);
+    expect(feed([-2], MOMENTUM_GAP_MS)).toEqual([false]);
+    expect(feed([-2, -1])).toEqual([false, false]);
+  });
+
+  it("measures the pause from the swipe's last event, not from arming", () => {
+    expect(harness(-20).feed([-10], MOMENTUM_GAP_MS + 50)).toEqual([false]);
+  });
+
+  it("swallows momentum merged into one late event by a page stall", () => {
+    // Right at the close, with the fingers still speeding up.
+    const early = harness(-30);
+    expect(all(early.feed([-600], 200))).toBe(true);
+    expect(all(early.feed(tail(60)))).toBe(true);
+    // And in the middle of the decay.
+    const late = harness(-40);
+    expect(all(late.feed([-38, -35, -32, -29, -26, -24, -22]))).toBe(true);
+    expect(all(late.feed([-190], 200))).toBe(true);
+    expect(all(late.feed(tail(12)))).toBe(true);
+  });
+
+  it("releases at once after fingers stop fast momentum and scroll again", () => {
+    const { feed } = harness(-40);
+    expect(all(feed([-38, -35, -32, -29, -26, -24, -22]))).toBe(true);
+    expect(feed([-6], 200)).toEqual([false]);
+  });
+
+  it("releases at once after the tail has ended, however hard the new push", () => {
+    const { feed } = harness(-20);
+    expect(all(feed(tail(20)))).toBe(true);
+    expect(feed([-12], 200)).toEqual([false]);
+  });
+
+  it("can never block the grid for good", () => {
+    const { feed } = harness(-10);
+    const seen = feed(Array(Math.ceil(MOMENTUM_FAILSAFE_MS / 16) + 1).fill(-10));
+    expect(seen[0]).toBe(true);
+    expect(seen.at(-1)).toBe(false);
+  });
+});
+
+describe("suppressWheelMomentum", () => {
+  function fire(timeStamp: number, deltaY: number) {
+    const event = new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true });
+    Object.defineProperty(event, "timeStamp", { value: timeStamp });
+    document.body.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  it("cancels the tail by event time, then lets a new gesture scroll", () => {
+    suppressWheelMomentum(1000, -30);
+    expect([1016, 1032, 1048].map((t) => fire(t, -25))).toEqual([true, true, true]);
+    expect(fire(1048 + MOMENTUM_GAP_MS, -5)).toBe(false);
+    expect(fire(1048 + MOMENTUM_GAP_MS + 16, -5)).toBe(false);
   });
 });
