@@ -121,23 +121,27 @@ export function useZoomTransition({ rootRef, stageRef, item }: Options) {
   }, []);
 
   // Start the close zoom from `from` (the stage as a swipe-down left it).
+  // `stageAtRest`: the drag is not on the stage (the Mac Viewer drags its media),
+  // so the stage's measured rectangle is already the rest rectangle.
+  // `backdropFrom`: the backdrop colour to fade from when the caller has already
+  // reset the live one (a thinned drag backdrop), instead of the computed one.
   // Null means "no zoom possible": the caller plays the fade instead.
   const zoomOut = useCallback(
-    (from: ZoomFrame = REST_FRAME): ZoomOut | null => {
+    (from: ZoomFrame = REST_FRAME, opts: { stageAtRest?: boolean; backdropFrom?: string } = {}): ZoomOut | null => {
       const root = rootRef.current;
       const stage = stageRef.current;
       const current = itemRef.current;
       if (!current || !root || !stage || !supported(root, stage)) return null;
       const tile = thumbnailFor(current.id);
       if (!tile) return null;
-      const frame = playable(stage, current, tile, from);
+      const frame = playable(stage, current, tile, opts.stageAtRest ? REST_FRAME : from);
       if (!frame) return null;
       root.dataset.zoom = "1";
       root.dataset.zoomClosing = "1";
       const style = getComputedStyle(root);
       const animations: Animation[] = [
         stage.animate([frameKeyframe(from), frameKeyframe(frame)], { duration: ZOOM_CLOSE_MS, easing: ZOOM_EASE, fill: "forwards" }),
-        fade(root, "backgroundColor", style.backgroundColor, "transparent", ZOOM_CLOSE_MS, "forwards"),
+        fade(root, "backgroundColor", opts.backdropFrom ?? style.backgroundColor, "transparent", ZOOM_CLOSE_MS, "forwards"),
       ];
       for (const bar of root.querySelectorAll(CHROME_SELECTOR)) {
         animations.push(fade(bar, "opacity", getComputedStyle(bar).opacity, "0", ZOOM_CLOSE_MS - 60, "forwards"));

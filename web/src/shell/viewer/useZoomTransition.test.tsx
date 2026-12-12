@@ -172,6 +172,35 @@ describe("close", () => {
     expect(from.transform).toBe("translate(10px, 150px) scale(0.9)");
   });
 
+  // #602: the Mac Viewer drags its media, not the stage, so the stage is at
+  // rest when measured: the landing frame must not depend on the drag frame.
+  it("lands on the same frame whatever drag it starts from when the stage is at rest", () => {
+    addTile("a", rect(20, 40, 100, 100));
+    render(<Harness id="a" />);
+    act(() => finish());
+    const keyframes = () => stageAnimation()!.keyframes as { transform: string; clipPath: string }[];
+    calls.length = 0;
+    act(() => void zoom(undefined, { stageAtRest: true }));
+    const rest = keyframes();
+    calls.length = 0;
+    act(() => void zoom({ dx: 0, dy: 90, scale: 0.8, clip: { top: 0, right: 0, bottom: 0, left: 0 } }, { stageAtRest: true }));
+    const dragged = keyframes();
+    expect(dragged[0].transform).toBe("translate(0px, 90px) scale(0.8)");
+    expect(dragged[1]).toEqual(rest[1]);
+  });
+
+  // #602: a swipe-close has already reset its thinned backdrop; the fade must
+  // start from the colour the drag left, not the full one.
+  it("fades the backdrop from the given colour when the caller reset it", () => {
+    addTile("a", rect(20, 40, 100, 100));
+    render(<Harness id="a" />);
+    act(() => finish());
+    calls.length = 0;
+    act(() => void zoom(undefined, { stageAtRest: true, backdropFrom: "rgba(0, 0, 0, 0.4)" }));
+    const root = calls.find((c) => (c.el as HTMLElement).dataset?.testid === "root");
+    expect((root!.keyframes as { backgroundColor: string[] }).backgroundColor).toEqual(["rgba(0, 0, 0, 0.4)", "transparent"]);
+  });
+
   it("leaves the tile showing for a swipe-down close, hides it for a close from rest (#611)", async () => {
     const tile = addTile("a", rect(20, 40, 100, 100));
     render(<Harness id="a" />);
