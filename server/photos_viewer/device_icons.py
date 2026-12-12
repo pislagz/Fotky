@@ -71,8 +71,8 @@ _MANIFEST_BASE = {
     "start_url": "/",
     "scope": "/",
     "display": "standalone",
-    "background_color": "#1c1c1e",
-    "theme_color": "#1c1c1e",
+    "background_color": "#000000",
+    "theme_color": "#000000",
 }
 
 

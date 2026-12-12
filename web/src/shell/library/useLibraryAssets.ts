@@ -58,6 +58,12 @@ export function useLibraryAssets(
   const newerCursorRef = useRef<string | null>(null);
   const newerBusyRef = useRef(false);
   const epochRef = useRef(0);
+  // #601: a newer page request supersedes the one in flight; abort it so a
+  // fast drag over the scrollbar leaves only the last position loading.
+  const abortRef = useRef<AbortController | null>(null);
+  // Same library, filter and album: an anchor change only moves the window, so
+  // `total` (which sizes the whole grid) stays.
+  const scopeRef = useRef("");
   const [newerLeft, setNewerLeft] = useState(0);
   const [hasNewer, setHasNewer] = useState(false);
   const [loadedAnchor, setLoadedAnchor] = useState<string | null | undefined>(undefined);
@@ -65,9 +71,12 @@ export function useLibraryAssets(
   const fetchPage = useCallback((libId: number, cursor: string | null, replace: boolean) => {
     const requestId = ++requestIdRef.current;
     if (replace) epochRef.current++;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     setLoading(true);
     setError(false);
-    return getAssets(libId, cursor, 200, replace ? anchorTo : null, filter, album, hide)
+    return getAssets(libId, cursor, 200, replace ? anchorTo : null, filter, album, hide, "older", controller.signal)
       .then(async (response) => {
         if (requestIdRef.current !== requestId) return SUPERSEDED;
         let items = response.items;
@@ -76,7 +85,7 @@ export function useLibraryAssets(
         if (replace && anchorTo && prevCursor) {
           // Around the date: a page of newer photos too, so the date is not
           // at the very end of the list when the grid scrolls to it.
-          const above = await getAssets(libId, prevCursor, 200, null, filter, album, hide, "newer").catch(() => null);
+          const above = await getAssets(libId, prevCursor, 200, null, filter, album, hide, "newer", controller.signal).catch(() => null);
           if (requestIdRef.current !== requestId) return SUPERSEDED;
           if (above) {
             items = [...above.items, ...items];
@@ -118,14 +127,17 @@ export function useLibraryAssets(
     setDone(false);
     setError(false);
     setItems([]);
-    setTotal(null);
+    const scope = `${libraryId}|${filter}|${album}|${hide.join(",")}`;
+    if (scopeRef.current !== scope) setTotal(null);
+    scopeRef.current = scope;
     setHasNewer(false);
     setNewerLeft(0);
     newerCursorRef.current = null;
     newerBusyRef.current = false;
     setLoadedAnchor(undefined);
     fetchPage(libraryId, null, true);
-  }, [libraryId, fetchPage]);
+    return () => abortRef.current?.abort();
+  }, [libraryId, fetchPage, filter, album, hide]);
 
   const loadMore = useCallback(() => {
     if (loading || done) return;

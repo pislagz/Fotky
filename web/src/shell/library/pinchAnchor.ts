@@ -3,11 +3,9 @@ import type { LibraryRow } from "./rows";
 // What stays put under the fingers while a pinch changes the column count:
 // the asset under the pinch midpoint, where in its row the midpoint was
 // (0..1), and where that point sat in the viewport.
-export interface PinchAnchor {
-  assetId: string;
-  rowFraction: number;
-  viewportY: number;
-}
+// #601: over a placeholder row there is no asset yet; the photo's number from
+// the oldest stands in for it.
+export type PinchAnchor = { rowFraction: number; viewportY: number } & ({ assetId: string } | { itemIndex: number });
 
 export function assetIdAtPoint(row: LibraryRow | undefined, x: number, cellSize: number): string | null {
   if (!row || (row.type !== "grid" && row.type !== "feature")) return null;

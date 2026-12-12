@@ -43,18 +43,22 @@ for (const scheme of ["light", "dark"] as const) {
     expect(newestBox.y + newestBox.height).toBeGreaterThan(viewBox.y + viewBox.height - (phone ? 160 : 40));
     await shot("library-newest-at-bottom");
 
-    // Scroll to the top of what is loaded: the next older page is added above, and the
-    // photo that was at the top of the screen stays exactly where it was.
+    // Scroll up to the top of what is loaded (#601: the grid is full height, so rows above are
+    // grey placeholders): the next older page is loaded above, and the photo that was at the top
+    // of the screen stays exactly where it was.
     const result = await scroller.evaluate(async (el) => {
-      el.scrollTop = 0;
-      await new Promise((resolve) => setTimeout(resolve, 50));
       const box = el.getBoundingClientRect();
-      const cell = [...el.querySelectorAll<HTMLElement>("[data-asset-id]")].find((c) => c.getBoundingClientRect().top >= box.top);
+      const cellsNow = () => [...el.querySelectorAll<HTMLElement>("[data-asset-id]")];
+      const topmost = cellsNow().reduce((a, c) => (c.getBoundingClientRect().top < a.getBoundingClientRect().top ? c : a));
+      el.scrollTop += topmost.getBoundingClientRect().top - box.top;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const cell = cellsNow().find((c) => c.getBoundingClientRect().top >= box.top - 1);
       if (!cell) return null;
       const id = cell.dataset.assetId!;
       const before = cell.getBoundingClientRect().top;
+      const count = cellsNow().length;
       const started = Date.now();
-      while (el.scrollTop === 0 && Date.now() - started < 8000) await new Promise((resolve) => setTimeout(resolve, 25));
+      while (cellsNow().length <= count && Date.now() - started < 8000) await new Promise((resolve) => setTimeout(resolve, 25));
       await new Promise((resolve) => setTimeout(resolve, 300));
       const moved = el.querySelector<HTMLElement>(`[data-asset-id="${id}"]`);
       return { id, before, after: moved ? moved.getBoundingClientRect().top : null, scrollTop: el.scrollTop };
@@ -127,6 +131,8 @@ for (const scheme of ["light", "dark"] as const) {
       let previous = -1;
       for (let i = 0; i < 40; i++) {
         await scroller.evaluate((el) => (el.scrollTop = 0));
+        // #601: the top of the library is a jump; wait for its photos.
+        await expect.poll(async () => (await rowsOnScreen()).length, { timeout: 8000 }).toBeGreaterThan(0);
         await page.waitForTimeout(250);
         const height = await scroller.evaluate((el) => el.scrollHeight);
         if (height === previous) break;

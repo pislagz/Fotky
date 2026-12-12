@@ -307,13 +307,14 @@ export function getAssets(
   album: string | null = null,
   hide: readonly AssetHide[] = [],
   direction: "older" | "newer" = "older",
+  signal?: AbortSignal,
 ): Promise<AssetListResponse> {
   const params = new URLSearchParams({ limit: String(limit) });
   if (direction === "newer") params.set("direction", "newer");
   if (album?.startsWith(SEARCH_PREFIX)) {
     params.set("q", album.slice(SEARCH_PREFIX.length));
     if (cursor) params.set("cursor", cursor);
-    return request<AssetListResponse>(`/api/libraries/${libraryId}/search?${params.toString()}`);
+    return request<AssetListResponse>(`/api/libraries/${libraryId}/search?${params.toString()}`, signal ? { signal } : undefined);
   }
   // P2.2: `person:<uuid>` selects a person's photos (`?person=`); anything
   // else is an album id, as in P2.1.
@@ -327,7 +328,7 @@ export function getAssets(
   else if (filter === "videos") params.set("type", "video");
   else if (filter !== "all") params.set("filter", filter);
   if (hide.length > 0) params.set("hide", hide.join(","));
-  return request<AssetListResponse>(`/api/libraries/${libraryId}/assets?${params.toString()}`);
+  return request<AssetListResponse>(`/api/libraries/${libraryId}/assets?${params.toString()}`, signal ? { signal } : undefined);
 }
 
 // P2.1: `tree` is the folder tree (folders nest, albums are leaves);

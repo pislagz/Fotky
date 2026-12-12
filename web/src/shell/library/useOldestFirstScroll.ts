@@ -80,6 +80,7 @@ export function useOldestFirstScroll({
   ready,
   holdEnd = false,
   savedTop,
+  fixedRows = false,
 }: {
   scrollRef: RefObject<HTMLElement | null>;
   rows: LibraryRow[];
@@ -91,6 +92,10 @@ export function useOldestFirstScroll({
   // #550: the offset to return to while the grid is hidden. Older rows that
   // arrive meanwhile move it by the same amount as they would the live one.
   savedTop?: RefObject<number | null>;
+  // #601: the grid is as tall as the whole library and rows are numbered from
+  // the oldest photo, so older rows arriving never shift what is on screen:
+  // no compensation, and an emptied window (a jump elsewhere) is not a reset.
+  fixedRows?: boolean;
 }): OldestFirstScroll {
   const previousRows = useRef<LibraryRow[]>([]);
   const needsEnd = useRef(true);
@@ -102,14 +107,15 @@ export function useOldestFirstScroll({
     const previous = previousRows.current;
     previousRows.current = rows;
     const element = scrollRef.current;
-    if (!ready || !element || rows.length === 0) {
+    if (!ready || !element || (rows.length === 0 && !fixedRows)) {
       const saved = savedTop?.current;
-      if (saved != null && previous.length > 0 && rows.length > 0 && lastItemId(previous[previous.length - 1]) === lastItemId(rows[rows.length - 1]) && firstItemId(previous[0]) !== firstItemId(rows[0])) {
+      if (!fixedRows && saved != null && previous.length > 0 && rows.length > 0 && lastItemId(previous[previous.length - 1]) === lastItemId(rows[rows.length - 1]) && firstItemId(previous[0]) !== firstItemId(rows[0])) {
         (savedTop as { current: number | null }).current = compensatedScrollTop(saved, previous, rows, rowSizeRef.current);
       }
       needsEnd.current = true;
       return;
     }
+    if (rows.length === 0) return;
     if (needsEnd.current) {
       needsEnd.current = false;
       if (!holdEnd) {
@@ -119,12 +125,12 @@ export function useOldestFirstScroll({
       glideNext.current = false;
       return;
     }
-    if (previous.length === 0) return;
+    if (fixedRows || previous.length === 0) return;
     // Older rows were added on top: the newest row is unchanged, the oldest is not.
     if (lastItemId(previous[previous.length - 1]) !== lastItemId(rows[rows.length - 1]) || firstItemId(previous[0]) === firstItemId(rows[0])) return;
     const next = compensatedScrollTop(element.scrollTop, previous, rows, rowSizeRef.current);
     if (next !== element.scrollTop) element.scrollTop = next;
-  }, [scrollRef, rows, ready, holdEnd]);
+  }, [scrollRef, rows, ready, holdEnd, fixedRows]);
 
   const scrollToEnd = useCallback(
     (smooth = false) => {
