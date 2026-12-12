@@ -19,7 +19,8 @@
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
     <!-- #538: status bar = `default` (page starts BELOW an opaque bar, so iOS 26/27 draws no
-         scroll-edge blur over the header) tinted by the theme-color pair above. iOS reads the
+         scroll-edge blur over the header). iOS 26+ tints it from the page, not from theme-color
+         (#613, see shell/themeColor.ts); the pair above is for other browsers. iOS reads the
          style at install time and ignores later JS changes. early.js: installed-app html class +
          ?sb=1 diagnostic; external because the CSP has no inline scripts. -->
     <script src="/early.js"></script>
