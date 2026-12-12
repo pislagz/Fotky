@@ -30,7 +30,8 @@ for (const scheme of ["light", "dark"] as const) {
     await page.screenshot({ path: `e2e/screenshots/394/${info.project.name}-${scheme}-viewer-bar.png` });
 
     const info_ = page.getByRole("button", { name: "Info" });
-    for (const b of [share, info_]) {
+    const pill = page.getByTestId("viewer-bar-pill");
+    for (const b of [share, pill]) {
       const box = (await b.boundingBox())!;
       expect(box.width).toBeGreaterThanOrEqual(44);
       expect(box.height).toBeGreaterThanOrEqual(44);

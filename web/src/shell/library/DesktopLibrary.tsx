@@ -13,7 +13,7 @@ import { albumMessages, filterEmptyMessages, isWholeLibraryEmpty, LIBRARY_EMPTY_
 import LibraryEmptyState from "./LibraryEmptyState";
 import { Icon } from "../icons";
 import ZoomSlider from "../ZoomSlider";
-import { createPinchSession, listenTrackpadPinch, pinchDirection } from "../trackpadPinch";
+import { GRID_WHEEL_ZOOM_RATE, createPinchSession, listenTrackpadPinch, pinchDirection } from "../trackpadPinch";
 import { copyAssetLink } from "../viewer/download";
 import { useLibraryShared } from "../viewer/librarySharing";
 import DownloadMenu from "../export/DownloadMenu";
@@ -496,7 +496,7 @@ export default function DesktopLibrary({
         body.style.transform = "";
       },
     });
-    const stop = listenTrackpadPinch(grid, (pinch) => session.push(pinch), () => session.end());
+    const stop = listenTrackpadPinch(grid, (pinch) => session.push(pinch), () => session.end(), GRID_WHEEL_ZOOM_RATE);
     return () => {
       stop();
       session.cancel();

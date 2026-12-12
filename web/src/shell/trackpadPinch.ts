@@ -12,16 +12,20 @@ export interface TrackpadPinch {
   clientY: number;
 }
 
-// #475: half the old 0.01, so a Mac pinch follows the fingers instead of
-// racing ahead of them.
-export const WHEEL_ZOOM_RATE = 0.005;
-// #475: the viewer eases toward the pinch target with this time constant.
-export const PINCH_SMOOTH_MS = 70;
+// #615: Chromium encodes a pinch as deltaY = -100 * ln(scale), so this rate
+// gives back the exact scale the trackpad reported, the same number Safari's
+// gesture events and native Mac apps use. Any other rate drifts off the fingers.
+export const WHEEL_ZOOM_RATE = 0.01;
+// #475: the grid moves in size stops, not 1:1, and keeps a gentler rate.
+export const GRID_WHEEL_ZOOM_RATE = 0.005;
+// One event this large is a ctrl + mouse wheel notch (100-120 px), not a pinch:
+// at the full rate a single notch would zoom 2.7x or more.
+const MOUSE_NOTCH_PX = 100;
 const LINE_PX = 16;
 
-export function wheelFactor(deltaY: number, deltaMode = 0): number {
+export function wheelFactor(deltaY: number, deltaMode = 0, rate = WHEEL_ZOOM_RATE): number {
   const px = deltaMode === 1 ? deltaY * LINE_PX : deltaMode === 2 ? deltaY * 800 : deltaY;
-  return Math.exp(-px * WHEEL_ZOOM_RATE);
+  return Math.exp(-px * (Math.abs(px) >= MOUSE_NOTCH_PX ? Math.min(rate, GRID_WHEEL_ZOOM_RATE) : rate));
 }
 
 interface SafariGestureEvent extends Event {
@@ -34,6 +38,7 @@ export function listenTrackpadPinch(
   element: HTMLElement,
   onPinch: (pinch: TrackpadPinch) => void,
   onEnd?: () => void,
+  wheelRate = WHEEL_ZOOM_RATE,
 ): () => void {
   // Safari: the gesture events carry the pinch; ignore any ctrl+wheel it may
   // also send meanwhile, so a pinch is never counted twice.
@@ -43,7 +48,7 @@ export function listenTrackpadPinch(
     if (!event.ctrlKey) return;
     event.preventDefault();
     if (gestureScale !== null) return;
-    onPinch({ factor: wheelFactor(event.deltaY, event.deltaMode), clientX: event.clientX, clientY: event.clientY });
+    onPinch({ factor: wheelFactor(event.deltaY, event.deltaMode, wheelRate), clientX: event.clientX, clientY: event.clientY });
   };
   const onGestureStart = (event: Event) => {
     event.preventDefault();

@@ -554,10 +554,9 @@ describe("DesktopViewer", () => {
     fireEvent.wheel(stage, { deltaY: -50 });
     expect(still.style.transform).toContain("scale(1)");
     fireEvent.wheel(stage, { deltaY: -10_000, ctrlKey: true });
-    // #475: the picture eases toward the pinch target over a few frames.
-    await waitFor(() => expect(still.style.transform).toContain("scale(6)"));
+    expect(still.style.transform).toContain("scale(6)");
     fireEvent.wheel(stage, { deltaY: 10_000, ctrlKey: true });
-    await waitFor(() => expect(still.style.transform).toContain("scale(1)"));
+    expect(still.style.transform).toContain("scale(1)");
 
     fireEvent.doubleClick(still);
     expect(still.style.transform).toContain("scale(2.5)");
@@ -569,6 +568,92 @@ describe("DesktopViewer", () => {
     expect(x).toBeCloseTo(-(fit * 2.5 - window.innerWidth) / 2);
     fireEvent.doubleClick(still);
     expect(still.style.transform).toBe("translate(0px, 0px) scale(1)");
+  });
+});
+
+describe("DesktopViewer trackpad pinch (#615)", () => {
+  function setup() {
+    mockDetail({ a1: makeDetail("a1") });
+    // Same shape as the window, so no axis is letterboxed and the pan is free.
+    const size = { width: window.innerWidth, height: window.innerHeight };
+    const { container } = render(
+      <DesktopViewer libraryId={1} items={[makeItem("a1", size)]} index={0} onIndexChange={() => {}} onClose={() => {}} />,
+    );
+    const stage = screen.getByTestId("desktop-viewer-stage");
+    const still = container.querySelector(".viewer-still") as HTMLElement;
+    const view = () => {
+      const [x, y, scale] = (still.style.transform.match(/-?[\d.]+(?:e-?\d+)?/g) ?? []).map(Number);
+      return { x, y, scale };
+    };
+    // Photo point under a client position, in unscaled px from the centre.
+    const under = (clientX: number, clientY: number) => {
+      const { x, y, scale } = view();
+      return { x: (clientX - window.innerWidth / 2 - x) / scale, y: (clientY - window.innerHeight / 2 - y) / scale };
+    };
+    const wheel = (scale: number, clientX: number, clientY: number) =>
+      fireEvent.wheel(stage, { deltaY: -100 * Math.log(scale), ctrlKey: true, clientX, clientY });
+    const gesture = (type: string, scale: number, clientX = 300, clientY = 200) => {
+      const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { scale, clientX, clientY });
+      act(() => void stage.dispatchEvent(event));
+    };
+    const slider = () => Number((screen.getByTestId("viewer-zoom-slider") as HTMLInputElement).value);
+    return { stage, still, view, under, wheel, gesture, slider };
+  }
+
+  it("applies each wheel event in full at once, without a transition, and moves the slider", () => {
+    const { still, view, wheel, slider } = setup();
+    let expected = 1;
+    for (const step of [1.1, 1.3, 1.2, 0.9]) {
+      wheel(step, 300, 200);
+      expected *= step;
+      expect(view().scale).toBeCloseTo(expected, 6);
+      expect(still.style.transition).toBe("");
+      expect(slider()).toBeCloseTo(expected, 1);
+    }
+  });
+
+  it("keeps the photo point under the cursor in place", () => {
+    const { under, wheel } = setup();
+    const before = under(300, 200);
+    for (const step of [1.2, 1.5, 1.4, 0.8]) {
+      wheel(step, 300, 200);
+      expect(under(300, 200).x).toBeCloseTo(before.x, 4);
+      expect(under(300, 200).y).toBeCloseTo(before.y, 4);
+    }
+  });
+
+  it("follows Safari's cumulative gesture scale across renders", () => {
+    const { view, gesture, under } = setup();
+    const before = under(300, 200);
+    gesture("gesturestart", 1);
+    for (const scale of [1.2, 1.5, 2, 1.8]) {
+      gesture("gesturechange", scale);
+      expect(view().scale).toBeCloseTo(scale, 6);
+    }
+    expect(under(300, 200).x).toBeCloseTo(before.x, 4);
+    gesture("gestureend", 1.8);
+    expect(view().scale).toBeCloseTo(1.8, 6);
+    // The next pinch continues from here.
+    gesture("gesturestart", 1);
+    gesture("gesturechange", 1.5);
+    expect(view().scale).toBeCloseTo(2.7, 6);
+  });
+
+  it("continues from the slider's zoom, and drops a running double-click animation", () => {
+    const { still, view, wheel } = setup();
+    fireEvent.change(screen.getByTestId("viewer-zoom-slider"), { target: { value: "2" } });
+    wheel(1.5, 300, 200);
+    expect(view().scale).toBeCloseTo(3, 6);
+    vi.stubGlobal("matchMedia", () => ({ matches: false })); // motion allowed
+    try {
+      fireEvent.doubleClick(still);
+      expect(still.style.transition).not.toBe("");
+      wheel(1.5, 300, 200);
+      expect(view().scale).toBeCloseTo(1.5, 6);
+      expect(still.style.transition).toBe("");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

@@ -216,6 +216,40 @@ export function zoomView(view: View, scale: number, focal: Point, fit: Size, box
   return { scale: next, ...clampPan(moved, panBounds(Math.max(next, ZOOM_MIN), fit, box)) };
 }
 
+// #616 iPhone pinch: the content under each finger stays under it, with no
+// clamping or resistance while the fingers are down. Only the far ends are
+// limited (a tiny photo, or past the maximum zoom); settleView tidies up on release.
+export const PINCH_MIN = 0.5;
+export function pinchView(start: View, ratio: number, from: Point, to: Point): View {
+  const raw = start.scale * ratio;
+  const scale = raw > ZOOM_MAX ? softZoom(raw) : Math.max(PINCH_MIN, raw);
+  const followed = { x: start.x + to.x - from.x, y: start.y + to.y - from.y };
+  return { scale, ...zoomAbout(followed, start.scale, scale, to) };
+}
+
+// #616: how far past the top edge of a zoomed photo the finger must pull before
+// the close gesture takes over.
+export const ZOOM_CLOSE_SLACK_PX = 48;
+
+function panAxis(start: number, delta: number, bound: number, dimension: number): { at: number; over: number } {
+  // A pan can begin outside the bounds (one finger left over from a pinch).
+  const hi = Math.max(bound, start);
+  const lo = Math.min(-bound, start);
+  const raw = start + delta;
+  if (raw > hi) return { at: hi + rubberBand(raw - hi, dimension), over: raw - hi };
+  if (raw < lo) return { at: lo - rubberBand(lo - raw, dimension), over: raw - lo };
+  return { at: raw, over: 0 };
+}
+
+// One-finger pan of a zoomed photo: 1:1 up to the photo's edge, then resisted.
+// `pastTop` is the finger travel beyond the top edge (0 until it is reached).
+export function panView(start: View, dx: number, dy: number, fit: Size, box: Size): { view: View; pastTop: number } {
+  const bounds = panBounds(start.scale, fit, box);
+  const x = panAxis(start.x, dx, bounds.x, box.w);
+  const y = panAxis(start.y, dy, bounds.y, box.h);
+  return { view: { scale: start.scale, x: x.at, y: y.at }, pastTop: Math.max(0, y.over) };
+}
+
 // After the fingers lift: back inside 1-6 and inside the pan bounds.
 export function settleView(view: View, fit: Size, box: Size): View {
   const scale = clampZoom(view.scale);

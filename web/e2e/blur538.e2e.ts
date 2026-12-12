@@ -68,7 +68,7 @@ async function expectNoBlurInTop(page: Page, selectors: string[]) {
       if (bf(n) === "none") continue;
       const r = n.getBoundingClientRect();
       if (!r.width || !r.height || r.top >= 160) continue;
-      if (n.closest(".tab-bar, .mobile-library__select-bar, .mobile-viewer__bottombar, .mobile-viewer__bar-bg--bottom")) continue;
+      if (n.closest(".tab-bar, .mobile-library__select-bar, .mobile-viewer__bottombar")) continue;
       out.push(`top-area element with backdrop-filter: ${name(n)}`);
     }
     return out;

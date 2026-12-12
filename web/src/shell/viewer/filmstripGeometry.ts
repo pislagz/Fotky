@@ -2,16 +2,16 @@
 // relative to the strip's horizontal centre, so the component only has to
 // place a container at left: 50%.
 
-// #286: Photos-style thumbnails. Every cell is nearly square (34 x 44 is 3:4)
-// and the current photo is shown at its own aspect ratio, a little wider.
-export const STRIP_HEIGHT = 44;
-export const SLIT_WIDTH = 34;
+// #286, #616: iOS Photos thumbnails, 28 x 38 pt. The current photo is shown at
+// its own aspect ratio and is always wider than its neighbours.
+export const STRIP_HEIGHT = 38;
+export const SLIT_WIDTH = 28;
 export const SLIT_GAP = 2;
 export const PITCH = SLIT_WIDTH + SLIT_GAP;
 // Rest state: the current photo is STRIP_HEIGHT x aspect, clamped, with a
 // slightly larger gap either side than between the others.
-export const CURRENT_MIN = SLIT_WIDTH;
-export const CURRENT_MAX = 88;
+export const CURRENT_MIN = 34;
+export const CURRENT_MAX = 76;
 export const CURRENT_GAP = 5;
 export const VIDEO_MIN = 90;
 export const VIDEO_PER_SECOND = 6;
