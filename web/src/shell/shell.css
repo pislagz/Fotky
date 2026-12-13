@@ -3312,6 +3312,10 @@ html.has-app-height .shell--mobile {
   padding: 0;
 }
 
+/* An indicator, not a control: no press feedback, a tap reaches the photo. */
+.mobile-viewer__favorite {
+  pointer-events: none;
+}
 
 .mobile-viewer__back-chevron {
   transform: scaleX(-1);

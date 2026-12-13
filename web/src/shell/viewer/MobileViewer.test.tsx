@@ -515,7 +515,8 @@ describe("MobileViewer", () => {
 
     render(<MobileViewer libraryId={1} items={items} index={0} onIndexChange={() => {}} onClose={() => {}} />);
 
-    expect(screen.queryByLabelText(/delete|trash|edit|favorite/i)).toBeNull();
+    expect(screen.queryByLabelText(/delete|trash|edit/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /favorite/i })).toBeNull();
   });
 
   it("tapping the top-right More button opens its menu, and Info from it opens the sheet (#485)", async () => {
@@ -1183,11 +1184,47 @@ describe("MobileViewer chrome (#211, #111, #131)", () => {
   });
 
   it("the bar is only Share, left, and Info, right (#616; no Download, #507)", async () => {
-    setup({ favorite: true }, { has_edited: true });
+    setup({}, { has_edited: true });
     await screen.findByLabelText("Share");
     const row = [...document.querySelector(".mobile-viewer__icon-row")!.children];
     expect(row.map((c) => c.getAttribute("aria-label"))).toEqual(["Share", "Info"]);
     for (const button of row) expect(button.className).toBe("mobile-library__glass-button mobile-viewer__bar-button");
+  });
+
+  it("a favorite shows a read-only filled heart between Share and Info (#616)", () => {
+    setup({ favorite: true });
+    const row = [...document.querySelector(".mobile-viewer__icon-row")!.children];
+    expect(row.map((c) => c.getAttribute("aria-label"))).toEqual(["Share", "Favorite", "Info"]);
+    const heart = screen.getByRole("img", { name: "Favorite" });
+    expect(heart).toHaveClass("mobile-library__glass-button", "mobile-viewer__bar-button");
+    expect(heart.tagName).toBe("SPAN");
+    expect(heart).not.toHaveAttribute("tabindex");
+    expect(heart.querySelector("path")).toHaveAttribute("fill", "currentColor");
+    const css = readFileSync(join(__dirname, "..", "shell.css"), "utf-8");
+    expect(css).toMatch(/\n\.mobile-viewer__favorite \{\s*pointer-events: none;/);
+  });
+
+  it("the heart follows the current photo (#616)", () => {
+    mockDetail({ a1: makeDetail("a1"), a2: makeDetail("a2") });
+    const items = [makeItem("a1", { favorite: true }), makeItem("a2")];
+    const viewer = (index: number) => <MobileViewer libraryId={1} items={items} index={index} onIndexChange={noop} onClose={noop} />;
+    const { rerender } = render(viewer(0));
+    expect(screen.getByLabelText("Favorite")).toBeInTheDocument();
+    rerender(viewer(1));
+    expect(screen.queryByLabelText("Favorite")).toBeNull();
+    rerender(viewer(0));
+    expect(screen.getByLabelText("Favorite")).toBeInTheDocument();
+  });
+
+  it("the heart hides with the bar in the photo-only state (#616)", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const stage = setup({ favorite: true });
+    tapAt(stage);
+    act(() => void vi.advanceTimersByTime(300));
+    expect(root()).toHaveClass("is-chrome-hidden");
+    expect(screen.getByLabelText("Favorite").closest(".mobile-viewer__bottombar")).not.toBeNull();
+    const css = readFileSync(join(__dirname, "..", "shell.css"), "utf-8");
+    expect(css).toMatch(/\.mobile-viewer\.is-chrome-hidden \.mobile-viewer__bottombar \{\s*opacity: 0;\s*visibility: hidden;/);
   });
 
   it("the title is a glass capsule; the photo fills the screen under the bars (#616)", () => {
