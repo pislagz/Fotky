@@ -1019,11 +1019,20 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
           onVideoScrub={scrubVideo}
         />
         {/* iOS positions: Share bottom left, Info where iOS has Delete. The app is
-            read-only, so there are no actions for iOS's middle group. */}
+            read-only, so the middle only says that the photo is a favorite: not a button. */}
         <div className="mobile-viewer__icon-row">
           <button type="button" className="mobile-library__glass-button mobile-viewer__bar-button" onClick={handleShare} aria-label="Share">
             <Icon name="share" size={30} />
           </button>
+          {item.favorite && (
+            <span
+              className="mobile-library__glass-button mobile-viewer__bar-button mobile-viewer__favorite"
+              role="img"
+              aria-label="Favorite"
+            >
+              <Icon name="favorite" size={27} filled />
+            </span>
+          )}
           <button
             ref={infoButtonRef}
             type="button"
