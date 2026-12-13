@@ -3,7 +3,6 @@ import { suppressOngoingWheel, suppressWheelMomentum, wheelMomentumViewerGone } 
 import { flowBusy } from "../export/exportModel";
 import { flushSync } from "react-dom";
 import { type CSSProperties, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import type { AssetListItem } from "../../api";
 import { assetAlt } from "../assetAlt";
 import { Icon } from "../icons";
