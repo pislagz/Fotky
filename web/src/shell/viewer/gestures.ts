@@ -252,6 +252,73 @@ export function wheelFitView(delta: { dx: number; dy: number }): View {
   return lockAxis(delta.dx, delta.dy) === "horizontal" ? FIT : fitDragView(delta);
 }
 
+// Zoomed in, the same swipe pans. Once it has pulled this far past the photo's
+// top edge it becomes the close swipe (as on the iPhone, #616).
+export const ZOOM_EDGE_SLACK_PX = 48;
+
+// How far a swipe has pulled past the top edge of a zoomed photo.
+export interface EdgePull {
+  past: number;
+  sideways: number; // meanwhile; a mostly sideways swipe never closes
+}
+export const NO_PULL: EdgePull = { past: 0, sideways: 0 };
+
+export function atTopEdge(view: View, fit: Size, box: Size): boolean {
+  return view.y >= panBounds(view.scale, fit, box).y - 0.5;
+}
+
+// One wheel step of a zoomed photo: pans up to the edges; travel beyond the top
+// edge goes into the pull, which has to be undone before the photo pans again.
+// `counts` false (momentum) stops at the edge.
+export function zoomedWheelStep(
+  view: View,
+  pull: EdgePull,
+  move: { dx: number; dy: number },
+  fit: Size,
+  box: Size,
+  counts: boolean,
+): { view: View; pull: EdgePull } {
+  const bounds = panBounds(view.scale, fit, box);
+  const rawY = view.y + pull.past + move.dy;
+  const past = counts ? Math.max(0, rawY - bounds.y) : 0;
+  return {
+    view: { scale: view.scale, ...clampPan({ x: view.x + move.dx, y: rawY }, bounds) },
+    pull: past > 0 ? { past, sideways: pull.sideways + move.dx } : NO_PULL,
+  };
+}
+
+export function pullCloses(pull: EdgePull): boolean {
+  return pull.past > ZOOM_EDGE_SLACK_PX && pull.past > Math.abs(pull.sideways);
+}
+
+// The zoomed photo while it is pulled: resisted up to the slack, then following
+// the fingers and shrinking exactly like the swipe at fit. `dy` is the travel
+// since the close swipe took over.
+export function pulledView(view: View, past: number, dy: number, box: Size): View {
+  const k = dismissLook(dy).scale;
+  return { scale: view.scale * k, x: view.x * k, y: view.y * k + rubberBand(past, box.h) + dy };
+}
+
+// Momentum shrinks steadily, fingers don't: true once a run of events has only
+// been getting smaller, by a clear margin.
+const COASTING_EVENTS = 4;
+const COASTING_RATIO = 0.85;
+export interface Coasting {
+  from: number; // size at the start of the run
+  last: number;
+  events: number;
+}
+export const NOT_COASTING: Coasting = { from: 0, last: 0, events: 0 };
+
+export function coastingStep(run: Coasting, size: number): Coasting {
+  if (size > run.last) return { from: size, last: size, events: 0 };
+  return { from: run.from, last: size, events: run.events + 1 };
+}
+
+export function isCoasting(run: Coasting): boolean {
+  return run.events >= COASTING_EVENTS && run.last <= run.from * COASTING_RATIO;
+}
+
 // A flick only counts when it is a real swipe: events bunched into a few ms
 // (timer jitter, coalesced delivery) would read as huge velocity over a tiny
 // distance, so a short swipe must never close on speed alone.

@@ -189,3 +189,54 @@ for (const { name, deltas, swallowed } of [
     if (swallowed === 0) await page.screenshot({ path: `${SHOTS}/fix605f-grid-scrolled-after-close.png` });
   });
 }
+
+// Zoomed in, the swipe pans; pulling on past the top edge closes like at fit.
+test("a zoomed photo closes when pulled past its top edge, without a jump", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "Mac layout only");
+  await openViewer(page);
+  const viewer = page.getByTestId("desktop-viewer");
+  const still = viewer.locator(".viewer-still");
+  const box = (await page.getByTestId("desktop-viewer-stage").boundingBox())!;
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(still).toHaveCSS("transform", /matrix\(2\.5, 0, 0, 2\.5/);
+  await page.waitForTimeout(400);
+
+  // Runs in the page so the steps stay closer together than the swipe gap.
+  const swipe = (deltas: number[]) =>
+    page.evaluate(async (list) => {
+      const stage = document.querySelector('[data-testid="desktop-viewer-stage"]')!;
+      const photo = stage.querySelector(".viewer-still")!;
+      const centre = () => {
+        const r = photo.getBoundingClientRect();
+        return { y: r.top + r.height / 2, h: r.height, closing: !!document.querySelector("[data-zoom-closing]") };
+      };
+      const seen = [];
+      for (const deltaY of list) {
+        stage.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
+        await new Promise((r) => requestAnimationFrame(r));
+        seen.push(centre());
+      }
+      return seen;
+    }, deltas);
+
+  // Short swipes to the top edge: what goes past it springs back.
+  const y = () => still.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).f);
+  let edge = -1;
+  for (let i = 0; i < 40 && (await y()) !== edge; i++) {
+    edge = await y();
+    await swipe([-10, -10, -10, -10]);
+    await page.waitForTimeout(500);
+  }
+  await expect(viewer).toBeVisible();
+  await expect(still).toHaveCSS("transform", /matrix\(2\.5, 0, 0, 2\.5/);
+
+  // One swipe on: resisted, then the photo follows and shrinks, then it closes.
+  const seen = await swipe(Array(24).fill(-10));
+  const first = seen.findIndex((f) => f.closing);
+  expect(first).toBeGreaterThan(10);
+  expect(seen[first - 1].h).toBeLessThan(seen[0].h);
+  // The close animation picks the photo up where the fingers left it.
+  expect(Math.abs(seen[first].y - seen[first - 1].y)).toBeLessThan(80);
+  expect(seen[first].h / seen[first - 1].h).toBeGreaterThan(0.8);
+  await expect(viewer).toHaveCount(0, { timeout: 5000 });
+});

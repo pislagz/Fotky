@@ -1,8 +1,10 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CLOSING_GAP_MS,
   MOMENTUM_FAILSAFE_MS,
   MOMENTUM_GAP_MS,
+  QUIET_TICKS,
+  TICK_MS,
   createMomentumGuard,
   suppressOngoingWheel,
   suppressWheelMomentum,
@@ -21,8 +23,9 @@ function harness(lastSwipeDelta = -20, closing = false) {
     guard,
     gone: () => guard.viewerGone(t),
     // Feeds deltas `dt` ms apart; returns which were suppressed.
-    feed(deltas: number[], dt = 16) {
-      return deltas.map((d) => guard.shouldSuppress((t += dt), d));
+    // `pageRan`: the page is known not to have stalled.
+    feed(deltas: number[], dt = 16, pageRan = false) {
+      return deltas.map((d) => guard.shouldSuppress((t += dt), d, pageRan));
     },
   };
 }
@@ -217,5 +220,95 @@ describe("suppressWheelMomentum", () => {
     vi.spyOn(performance, "now").mockReturnValue(1040 + MOMENTUM_GAP_MS);
     suppressOngoingWheel(1040, -30);
     expect(wheelMomentumActive()).toBe(false);
+  });
+});
+
+describe("a fresh gesture is not touched at all", () => {
+  it("passes the first event after the fingers land on running momentum", () => {
+    for (const first of [-1, -8, 1, 8]) {
+      const { feed } = harness(-40);
+      expect(all(feed(tail(40).slice(0, 30), 16, true))).toBe(true);
+      expect(feed([first], 70, true)).toEqual([false]);
+    }
+  });
+
+  it("passes the first pixel the other way once momentum was seen", () => {
+    const { feed } = harness(-40);
+    expect(all(feed(tail(40).slice(0, 30)))).toBe(true);
+    expect(feed([1])).toEqual([false]);
+  });
+
+  it("takes a gap for a stall only when the page did stall", () => {
+    const stalled = harness(-40);
+    stalled.feed(tail(40).slice(0, 30));
+    expect(stalled.feed([-35], 70)).toEqual([true]);
+    const ran = harness(-20);
+    ran.feed([-20, -20], 16, true);
+    expect(ran.feed([-60], 130, true)).toEqual([false]);
+  });
+
+  it("swallows slow momentum that skips frames", () => {
+    const { feed } = harness(-40);
+    expect(all(feed(tail(40), 16, true))).toBe(true);
+    expect(all(feed([-1, -1, -1], 70, true))).toBe(true);
+  });
+});
+
+describe("guard lifetime", () => {
+  let clock = 0;
+  const added = () => vi.mocked(window.addEventListener).mock.calls.filter(([type]) => type === "wheel").length;
+  const removed = () => vi.mocked(window.removeEventListener).mock.calls.filter(([type]) => type === "wheel").length;
+  // One timer tick, `late` ms after it was due.
+  function tick(late = 0) {
+    clock += TICK_MS + late;
+    vi.advanceTimersByTime(TICK_MS);
+  }
+  function fire(deltaY: number) {
+    const event = new WheelEvent("wheel", { deltaY, cancelable: true });
+    Object.defineProperty(event, "timeStamp", { value: clock });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+  beforeEach(() => {
+    clock = 100_000;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    vi.spyOn(window, "addEventListener");
+    vi.spyOn(window, "removeEventListener");
+    suppressWheelMomentum(clock, -30);
+  });
+  afterEach(() => {
+    wheelMomentumViewerGone();
+    for (let i = 0; i < QUIET_TICKS; i++) tick();
+    expect(wheelMomentumActive()).toBe(false);
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("removes its blocking listener once the momentum is over, before any new scroll", () => {
+    wheelMomentumViewerGone();
+    tick();
+    expect(fire(-20)).toBe(true);
+    for (let i = 0; i < QUIET_TICKS - 1; i++) tick();
+    expect(wheelMomentumActive()).toBe(true);
+    tick();
+    expect(wheelMomentumActive()).toBe(false);
+    expect(added()).toBe(1);
+    expect(removed()).toBe(1);
+    expect([-1, -2, -5, -9].map(fire)).toEqual([false, false, false, false]);
+  });
+
+  it("stays while the photo is still closing", () => {
+    for (let i = 0; i < QUIET_TICKS * 2; i++) tick();
+    expect(wheelMomentumActive()).toBe(true);
+  });
+
+  it("does not take a stalled page for the end of the momentum", () => {
+    wheelMomentumViewerGone();
+    for (let i = 0; i < QUIET_TICKS - 1; i++) tick();
+    tick(200);
+    expect(wheelMomentumActive()).toBe(true);
+    tick();
+    expect(wheelMomentumActive()).toBe(true);
   });
 });

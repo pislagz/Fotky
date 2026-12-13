@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dragFrame, frameClip, frameTransform, intersectsWindow, tileFrame } from "./zoomTransition";
+import { dragFrame, frameClip, frameTransform, intersectsWindow, tileFrame, zoomedDragFrame } from "./zoomTransition";
 
 const stage = { left: 0, top: 0, width: 390, height: 700 };
 
@@ -65,5 +65,22 @@ describe("intersectsWindow", () => {
     expect(intersectsWindow({ left: 0, top: 900, width: 90, height: 90 }, win)).toBe(false);
     expect(intersectsWindow({ left: 0, top: -200, width: 90, height: 90 }, win)).toBe(false);
     expect(intersectsWindow({ left: 0, top: 0, width: 0, height: 0 }, win)).toBe(false);
+  });
+});
+
+describe("zoomedDragFrame", () => {
+  it("crops the stage to what its box was showing of the zoomed photo", () => {
+    const frame = zoomedDragFrame({ x: 30, y: 200, scale: 2 }, { w: 400, h: 600 });
+    expect(frame).toMatchObject({ dx: 30, dy: 200, scale: 2 });
+    // Each cropped edge, put through the transform, is back on the box's edge.
+    const { top, right, bottom, left } = frame.clip;
+    expect(200 + 2 * (top - 300)).toBeCloseTo(-300);
+    expect(200 + 2 * (300 - bottom)).toBeCloseTo(300);
+    expect(30 + 2 * (left - 200)).toBeCloseTo(-200);
+    expect(30 + 2 * (200 - right)).toBeCloseTo(200);
+  });
+
+  it("does not crop where the photo no longer reaches the edge", () => {
+    expect(zoomedDragFrame({ x: 0, y: 700, scale: 1.2 }, { w: 400, h: 600 }).clip.top).toBe(0);
   });
 });

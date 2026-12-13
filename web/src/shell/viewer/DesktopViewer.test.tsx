@@ -1018,19 +1018,97 @@ describe("DesktopViewer two-finger swipe (#602)", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("pans, clamped, and never closes when zoomed in", async () => {
-    const { stage, still, onClose } = setup();
-    fireEvent.doubleClick(still);
-    expect(still.style.transform).toContain("scale(2.5)");
-    swipe(stage, [[0, -80], [0, -80], [0, -80], [0, -80]]);
+  // Zoomed 2.5x on a square photo in the 1440x900 test window: the photo is
+  // 2250 px tall, so it can pan 675 px to its top edge.
+  const EDGE = 675;
+  function setupZoomed() {
+    const all = setup();
+    fireEvent.doubleClick(all.still, { clientX: window.innerWidth / 2, clientY: window.innerHeight / 2 });
+    expect(all.still.style.transform).toContain("scale(2.5)");
+    return { ...all, y: () => Number(/translate\(-?[\d.]+px, (-?[\d.]+)px/.exec(all.still.style.transform)?.[1]) };
+  }
+  const steps = (n: number, dy: number) => Array.from({ length: n }, (): [number, number] => [0, dy]);
+  // Pan to the top edge, then let go.
+  function toEdge(stage: HTMLElement) {
+    swipe(stage, steps(27, -25));
     settle();
-    const y = Number(/translate\(-?[\d.]+px, (-?[\d.]+)px/.exec(still.style.transform)?.[1]);
-    expect(y).toBeGreaterThan(0);
+    clock += 500;
+  }
+
+  it("pans a zoomed photo and does not close before its top edge", () => {
+    const { stage, still, onClose, y } = setupZoomed();
+    swipe(stage, steps(11, -50));
+    settle();
+    expect(y()).toBe(550);
     expect(still.style.transform).toContain("scale(2.5)");
-    swipe(stage, [[0, -9000]]);
-    const clamped = Number(/translate\(-?[\d.]+px, (-?[\d.]+)px/.exec(still.style.transform)?.[1]);
-    swipe(stage, [[0, -9000]]);
-    expect(still.style.transform).toContain(`${clamped}px`);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("closes a zoomed photo at its top edge once the swipe passes the edge, the slack and the threshold", () => {
+    const { stage, still, onClose, y } = setupZoomed();
+    toEdge(stage);
+    expect(y()).toBe(EDGE);
+    swipe(stage, steps(2, -20)); // inside the slack: resisted, full size
+    expect(y()).toBeGreaterThan(EDGE);
+    expect(y()).toBeLessThan(EDGE + 40);
+    expect(still.style.transform).toContain("scale(2.5)");
+    expect(screen.getByTestId("desktop-viewer").style.background).toBe("");
+    swipe(stage, steps(1, -20)); // past it: the close swipe starts from zero
+    swipe(stage, steps(2, -40));
+    expect(Number(/scale\(([\d.]+)\)/.exec(still.style.transform)?.[1])).toBeLessThan(2.5);
+    expect(screen.getByTestId("desktop-viewer").style.background).not.toBe("");
+    expect(onClose).not.toHaveBeenCalled();
+    swipe(stage, steps(1, -40));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes in the same swipe that panned to the edge while the fingers keep going", () => {
+    const { stage, onClose } = setupZoomed();
+    swipe(stage, steps(14, -48));
+    expect(onClose).not.toHaveBeenCalled();
+    swipe(stage, steps(5, -50));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("springs back to the zoomed photo when let go inside the slack or short of the threshold", () => {
+    const { stage, still, onClose, y } = setupZoomed();
+    toEdge(stage);
+    for (const pull of [steps(2, -20), [...steps(3, -20), ...steps(2, -10)]]) {
+      swipe(stage, pull);
+      expect(y()).toBeGreaterThan(EDGE);
+      settle();
+      clock += 500;
+      expect(y()).toBe(EDGE);
+      expect(still.style.transform).toContain("scale(2.5)");
+    }
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("pans again after the pull past the edge is pushed back up", () => {
+    const { stage, onClose, y } = setupZoomed();
+    toEdge(stage);
+    swipe(stage, [...steps(3, -20), ...steps(1, -30)]);
+    swipe(stage, steps(2, 60));
+    expect(y()).toBe(EDGE - 30);
+    settle();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("does not close on the momentum of a pan that only reaches the edge while coasting", () => {
+    const { stage, onClose, y } = setupZoomed();
+    const coast: Array<[number, number]> = [];
+    for (let d = 60; d >= 1; d *= 0.95) coast.push([0, -Math.round(d)]);
+    swipe(stage, [...steps(2, -60), ...coast]);
+    settle();
+    expect(y()).toBe(EDGE);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("does not close on a mostly sideways swipe at the top edge", () => {
+    const { stage, onClose } = setupZoomed();
+    toEdge(stage);
+    swipe(stage, Array.from({ length: 8 }, (): [number, number] => [40, -30]));
+    settle();
     expect(onClose).not.toHaveBeenCalled();
   });
 

@@ -13,6 +13,11 @@
 // - turning around.
 // Slowing down and speeding up alone is no sign: fingers are uneven, and
 // momentum often starts faster than the last finger movement before the lift.
+//
+// A new gesture must get through from its very first event: once that one is
+// cancelled the browser waits for the page on every later event of the same
+// gesture, and the whole scroll stutters. So the page is watched for stalls
+// (below): a gap it did not cause was made by the fingers.
 export const MOMENTUM_GAP_MS = 120; // same quiet gap that ends a swipe in the viewer
 // While the photo is still flying back, resting fingers are likelier than a new
 // scroll of a grid that isn't there yet.
@@ -21,6 +26,10 @@ export const MOMENTUM_FAILSAFE_MS = 5000; // only so the grid can never stay blo
 // Lifting fingers can twitch a few pixels backwards; more than this is meant.
 const REVERSE_PX = 3;
 const REVERSE_FINGERS_DOWN_PX = 10; // before there is any sign of a lift
+// Momentum sends an event every frame until it is down to a pixel or two, so on
+// a page that did not stall a gap this long is the fingers landing.
+const LANDING_GAP_MS = 60;
+const LANDING_MIN_SIZE = 3;
 // The decay has begun once this many events in a row stayed below the peak and
 // both size and speed dropped to this share of it.
 const DECAY_EVENTS = 4;
@@ -45,11 +54,13 @@ const MOMENTUM_DECAY_MS = 325; // macOS momentum's time constant
 
 export interface MomentumGuard {
   // True when this wheel event still belongs to the closing gesture.
-  shouldSuppress(now: number, deltaY: number): boolean;
+  // `pageRan`: the page is known not to have stalled since the previous event.
+  shouldSuppress(now: number, deltaY: number, pageRan?: boolean): boolean;
   // `at` / `deltaY`: time and deltaY of the last event of the closing swipe.
   arm(at: number, deltaY: number): void;
   // The close animation is over and the grid is what gets scrolled from now on.
   viewerGone(at: number): void;
+  disarm(): void;
   active(): boolean;
 }
 
@@ -93,18 +104,20 @@ export function createMomentumGuard(): MomentumGuard {
   }
 
   // Whether this event shows a new gesture rather than the old one.
-  function isNewGesture(now: number, deltaY: number): boolean {
+  function isNewGesture(now: number, deltaY: number, pageRan: boolean): boolean {
     const dt = now - last;
     const momentumSeen = decaying && last - peakAt >= MOMENTUM_SEEN_MS;
     last = now;
     if (now - armedAt >= MOMENTUM_FAILSAFE_MS) return true;
     const closing = now < goneAt;
-    if (dt >= (closing ? CLOSING_GAP_MS : MOMENTUM_GAP_MS) && !isMergedMomentum(dt, deltaY)) return true;
+    if (dt >= (closing ? CLOSING_GAP_MS : MOMENTUM_GAP_MS) && (pageRan || !isMergedMomentum(dt, deltaY))) return true;
     if (deltaY === 0) return false;
+    if (pageRan && momentumSeen && !closing && dt >= LANDING_GAP_MS && lastSize >= LANDING_MIN_SIZE) return true;
     if (direction === 0) direction = Math.sign(deltaY);
     const size = Math.abs(deltaY);
     if (Math.sign(deltaY) !== direction) {
-      if (reversedPx === 0) reverseLimit = momentumSeen || touched || dt >= TOUCH_GAP_MS ? REVERSE_PX : REVERSE_FINGERS_DOWN_PX;
+      if (momentumSeen) return true; // the lift and its twitch are long past
+      if (reversedPx === 0) reverseLimit = touched || dt >= TOUCH_GAP_MS ? REVERSE_PX : REVERSE_FINGERS_DOWN_PX;
       reversedPx += size;
       return reversedPx > reverseLimit;
     }
@@ -161,9 +174,12 @@ export function createMomentumGuard(): MomentumGuard {
     viewerGone(at) {
       goneAt = at;
     },
+    disarm() {
+      on = false;
+    },
     active: () => on,
-    shouldSuppress(now, deltaY) {
-      if (on && isNewGesture(now, deltaY)) on = false;
+    shouldSuppress(now, deltaY, pageRan = false) {
+      if (on && isNewGesture(now, deltaY, pageRan)) on = false;
       return on;
     },
   };
@@ -172,21 +188,66 @@ export function createMomentumGuard(): MomentumGuard {
 const guard = createMomentumGuard();
 let listening = false;
 
+// While armed, a short timer ticks. A late tick is a stalled page, whose queued
+// momentum is still to come; enough ticks on time without a wheel event mean the
+// gesture is over. The guard then goes away by itself, so the next scroll never
+// meets a blocking listener that is removed under it.
+export const TICK_MS = 30;
+const TICK_LATE_MS = 30;
+export const QUIET_TICKS = 5; // 150 ms, just over MOMENTUM_GAP_MS
+let timer: ReturnType<typeof setTimeout> | undefined;
+let tickDue = 0;
+let quietTicks = 0;
+let armedSince = 0;
+let stalledUntil = -Infinity;
+let lastWheelAt = 0;
+let viewerGone = false;
+
+function scheduleTick() {
+  tickDue = performance.now() + TICK_MS;
+  timer = setTimeout(tick, TICK_MS);
+}
+
+function tick() {
+  const now = performance.now();
+  if (now - tickDue > TICK_LATE_MS) {
+    stalledUntil = now;
+    quietTicks = 0;
+  } else quietTicks += 1;
+  if ((viewerGone && quietTicks >= QUIET_TICKS) || now - armedSince >= MOMENTUM_FAILSAFE_MS) stop();
+  else scheduleTick();
+}
+
+function stop() {
+  clearTimeout(timer);
+  timer = undefined;
+  guard.disarm();
+  window.removeEventListener("wheel", onWheel, { capture: true });
+  listening = false;
+}
+
 function onWheel(event: WheelEvent) {
   if (event.ctrlKey) return; // pinch is not scroll momentum
+  const pageRan = stalledUntil < lastWheelAt && performance.now() - tickDue <= TICK_LATE_MS;
+  lastWheelAt = event.timeStamp;
+  quietTicks = 0;
   // timeStamp, not performance.now(): removing the viewer can stall the page,
   // and the events queued meanwhile would look like a pause in the gesture.
-  if (guard.shouldSuppress(event.timeStamp, event.deltaY)) event.preventDefault();
-  else {
-    window.removeEventListener("wheel", onWheel, { capture: true });
-    listening = false;
-  }
+  if (guard.shouldSuppress(event.timeStamp, event.deltaY, pageRan)) event.preventDefault();
+  else stop();
 }
 
 // Call when a trackpad swipe closes the viewer, with the last swipe event's
 // timeStamp and deltaY.
 export function suppressWheelMomentum(lastEventAt: number, lastDeltaY: number): void {
   guard.arm(lastEventAt, lastDeltaY);
+  viewerGone = false;
+  quietTicks = 0;
+  stalledUntil = -Infinity;
+  lastWheelAt = lastEventAt;
+  armedSince = performance.now();
+  clearTimeout(timer);
+  scheduleTick();
   if (listening) return;
   listening = true;
   window.addEventListener("wheel", onWheel, { capture: true, passive: false });
@@ -203,6 +264,8 @@ export function suppressOngoingWheel(lastEventAt: number, lastDeltaY: number): v
 // Call when the viewer unmounts.
 export function wheelMomentumViewerGone(): void {
   guard.viewerGone(performance.now());
+  viewerGone = true;
+  quietTicks = 0;
 }
 
 export function wheelMomentumActive(): boolean {
