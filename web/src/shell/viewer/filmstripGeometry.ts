@@ -2,17 +2,14 @@
 // relative to the strip's horizontal centre, so the component only has to
 // place a container at left: 50%.
 
-// #286, #616: iOS Photos thumbnails, 28 x 38 pt. The current photo is shown at
-// its own aspect ratio and is always wider than its neighbours.
-export const STRIP_HEIGHT = 38;
-export const SLIT_WIDTH = 28;
-export const SLIT_GAP = 2;
+// #616: measured from iOS Photos on an iPhone: 20 x 30 pt thumbnails 3 pt apart,
+// and a 30 pt square for the current photo whatever its shape.
+export const STRIP_HEIGHT = 30;
+export const SLIT_WIDTH = 20;
+export const SLIT_GAP = 3;
 export const PITCH = SLIT_WIDTH + SLIT_GAP;
-// Rest state: the current photo is STRIP_HEIGHT x aspect, clamped, with a
-// slightly larger gap either side than between the others.
-export const CURRENT_MIN = 34;
-export const CURRENT_MAX = 76;
-export const CURRENT_GAP = 5;
+export const CURRENT_WIDTH = 30;
+export const CURRENT_GAP = 13;
 export const VIDEO_MIN = 90;
 export const VIDEO_PER_SECOND = 6;
 export const VIDEO_MAX_FRACTION = 0.55;
@@ -21,8 +18,6 @@ export const MIN_BUFFER = 40;
 export const DRAG_THRESHOLD = 4;
 
 export interface StripItem {
-  width: number | null;
-  height: number | null;
   is_video: boolean;
   duration: number | null;
 }
@@ -34,8 +29,7 @@ export function currentWidth(item: StripItem | undefined, stripWidth: number): n
     const cap = Math.max(VIDEO_MIN, VIDEO_MAX_FRACTION * stripWidth);
     return clamp(VIDEO_MIN + VIDEO_PER_SECOND * (item.duration ?? 0), VIDEO_MIN, cap);
   }
-  const aspect = item?.width && item.height ? item.width / item.height : 1;
-  return clamp(STRIP_HEIGHT * aspect, CURRENT_MIN, CURRENT_MAX);
+  return CURRENT_WIDTH;
 }
 
 export interface Cell {

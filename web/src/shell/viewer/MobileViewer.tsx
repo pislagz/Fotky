@@ -678,6 +678,45 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
     }
   }
 
+  // iOS takes a touch away without a touchend (going home, Control Centre, a call),
+  // and the strip then stayed wherever the finger had dragged it (#616). Everything
+  // a finger was holding goes back to rest; a page already on its way lands now.
+  function cancelGesture() {
+    if (closing) return;
+    clearLongPress();
+    media.stopShowOriginal();
+    media.stopLive();
+    const state = gesture.current;
+    state.mode = "none";
+    state.closeFrom = null;
+    if (rootRef.current?.dataset.infoMotion === "drag") settleInfo(infoOpen);
+    if (committing.current) {
+      finishCommit.current?.();
+      return;
+    }
+    const { box } = stageBox();
+    setAnimating(false);
+    setPageDx(0);
+    setDrag({ x: 0, y: 0 });
+    setView((value) => g.settleView(value, fitOf(box), box));
+  }
+
+  // Not every interruption sends a cancel event, so leaving, coming back and
+  // resizing snap the strip as well.
+  const cancelRef = useRef(cancelGesture);
+  cancelRef.current = cancelGesture;
+  useEffect(() => {
+    const snap = () => cancelRef.current();
+    document.addEventListener("visibilitychange", snap);
+    window.addEventListener("pageshow", snap);
+    window.addEventListener("resize", snap);
+    return () => {
+      document.removeEventListener("visibilitychange", snap);
+      window.removeEventListener("pageshow", snap);
+      window.removeEventListener("resize", snap);
+    };
+  }, []);
+
   function handleShare() {
     if (detail?.original_outside_library) return;
     void exportFlow.share([item]);
@@ -791,7 +830,7 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
       {/* #538, #616: no bar material, top or bottom; only the controls are glass. */}
       <div ref={topBarRef} className={`mobile-viewer__topbar${moreOpen ? " has-more-open" : ""}`}>
         <button type="button" className="mobile-viewer__icon-button" onClick={onClose} aria-label="Close">
-          <Icon name="chevron" size={19} className="mobile-viewer__back-chevron" />
+          <Icon name="chevron" size={30} className="mobile-viewer__back-chevron" />
         </button>
         <div className="mobile-viewer__title" data-testid="viewer-title">
           {title.primary && <div className="mobile-viewer__title-primary">{title.primary}</div>}
@@ -806,7 +845,7 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
             aria-expanded={moreOpen}
             onClick={() => setMoreOpen((value) => !value)}
           >
-            <Icon name="more" size={18} />
+            <Icon name="more" size={29} />
           </button>
           {moreOpen && (
             <div
@@ -851,6 +890,8 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
           onTouchStart={onTouchStart}
           onTouchMove={onTouchMove}
           onTouchEnd={onTouchEnd}
+          onTouchCancel={cancelGesture}
+          onPointerCancel={cancelGesture}
         />
       )}
       <div
@@ -861,6 +902,8 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
         onTouchStart={onTouchStart}
         onTouchMove={onTouchMove}
         onTouchEnd={onTouchEnd}
+        onTouchCancel={cancelGesture}
+        onPointerCancel={cancelGesture}
       >
         <div className="mobile-viewer__strip" style={stripStyle}>
         {/* #488: keyed per item so each photo gets a fresh <img>. A reused one keeps painting the previous photo until the new file decodes, which flashed it over the swiped-to page. */}
@@ -975,32 +1018,22 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
           onScrubbingChange={setScrubbing}
           onVideoScrub={scrubVideo}
         />
-        {/* iOS order: Share left, a glass pill in the middle, Delete right. The app is
-            read-only, so the pill has no Adjust and the right slot stays empty to
-            keep the pill centred. */}
+        {/* iOS positions: Share bottom left, Info where iOS has Delete. The app is
+            read-only, so there are no actions for iOS's middle group. */}
         <div className="mobile-viewer__icon-row">
           <button type="button" className="mobile-library__glass-button mobile-viewer__bar-button" onClick={handleShare} aria-label="Share">
-            <Icon name="share" size={20} />
+            <Icon name="share" size={30} />
           </button>
-          <div className="mobile-viewer__bar-pill" data-testid="viewer-bar-pill">
-            {/* #131: read-only status (the library is view-only), not a button. */}
-            {item.favorite && (
-              <span className="mobile-viewer__status" role="img" aria-label="Favorite">
-                <Icon name="favorite" size={20} filled />
-              </span>
-            )}
-            <button
-              ref={infoButtonRef}
-              type="button"
-              className="mobile-viewer__pill-button"
-              aria-pressed={infoOpen}
-              onClick={() => (infoOpen ? settleInfo(false) : setInfoOpen(true))}
-              aria-label="Info"
-            >
-              <Icon name="info" size={20} filled={infoOpen} />
-            </button>
-          </div>
-          <span className="mobile-viewer__slot" aria-hidden />
+          <button
+            ref={infoButtonRef}
+            type="button"
+            className="mobile-library__glass-button mobile-viewer__bar-button"
+            aria-pressed={infoOpen}
+            onClick={() => (infoOpen ? settleInfo(false) : setInfoOpen(true))}
+            aria-label="Info"
+          >
+            <Icon name="info" size={27} filled={infoOpen} />
+          </button>
         </div>
       </div>
       <TransferHud flow={exportFlow} layout="phone" />

@@ -20,7 +20,7 @@ async function open(page: Page) {
   await page.waitForTimeout(900);
 }
 
-const touch = (cdp: CDPSession, type: "touchStart" | "touchMove" | "touchEnd", ...points: P[]) =>
+const touch = (cdp: CDPSession, type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", ...points: P[]) =>
   cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map((p, id) => ({ ...p, id })) });
 
 async function swipe(cdp: CDPSession, from: P, to: P, steps = 10) {
@@ -51,16 +51,49 @@ for (const scheme of ["light", "dark"] as const) {
     const c = { x: width / 2, y: height / 2 };
     await shot("1-chrome");
 
-    // Filmstrip and bars.
-    const strip = (await page.getByTestId("viewer-filmstrip").boundingBox())!;
-    const share = (await page.getByRole("button", { name: "Share" }).boundingBox())!;
-    const pill = (await page.getByTestId("viewer-bar-pill").boundingBox())!;
+    // Sizes and places measured from iOS Photos. No safe area here, so the bottom
+    // buttons sit 16 above the edge instead of 28.
+    const box = async (name: string) => (await root.getByRole("button", { name, exact: true }).boundingBox())!;
+    const [back, more, share, infoButton] = [await box("Close"), await box("More"), await box("Share"), await box("Info")];
+    for (const b of [back, more]) expect([b.width, b.height]).toEqual([44, 44]);
+    for (const b of [share, infoButton]) expect([b.width, b.height, height - b.y - b.height]).toEqual([48, 48, 16]);
+    expect([back.x, width - more.x - more.width]).toEqual([16, 16]);
+    expect([share.x, width - infoButton.x - infoButton.width]).toEqual([28, 28]);
     const title = (await page.getByTestId("viewer-title").boundingBox())!;
-    expect(strip.height).toBe(38);
-    const cell = (await page.locator('.mobile-viewer__filmstrip__item[data-selected="false"]').first().boundingBox())!;
-    expect(cell.width).toBeCloseTo(28, 0);
-    expect(strip.y + strip.height).toBeLessThanOrEqual(share.y);
-    for (const capsule of [pill, title]) expect(Math.abs(capsule.x + capsule.width / 2 - c.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(title.x + title.width / 2 - c.x)).toBeLessThanOrEqual(1);
+    const strip = (await page.getByTestId("viewer-filmstrip").boundingBox())!;
+    expect(strip.height).toBe(30);
+    expect(share.y - strip.y - strip.height).toBe(19);
+
+    // The buttons own their whole circle, also after iOS took a swipe up away.
+    const deadSpots = () =>
+      page.evaluate(() =>
+        ["Close", "More", "Share", "Info"].flatMap((name) => {
+          const button = document.querySelector(`.mobile-viewer button[aria-label="${name}"]`)!;
+          const r = button.getBoundingClientRect();
+          const radius = r.width / 2 - 1;
+          const points = [[0, 0], [0, -radius], [0, radius], [-radius, 0], [radius, 0]];
+          return points
+            .filter(([x, y]) => !button.contains(document.elementFromPoint(r.x + r.width / 2 + x, r.y + r.height / 2 + y)))
+            .map((at) => `${name} ${at}`);
+        }),
+      );
+    expect(await deadSpots()).toEqual([]);
+    await swipe(cdp, c, { x: c.x, y: c.y - 20 });
+    await touch(cdp, "touchCancel");
+    await page.waitForTimeout(500);
+    expect(await deadSpots()).toEqual([]);
+    await page.touchscreen.tap(more.x + 22, more.y + 22);
+    await expect(page.getByRole("menu", { name: "More" })).toBeVisible();
+    await page.touchscreen.tap(c.x, height - 200);
+    await expect(page.getByRole("menu", { name: "More" })).toHaveCount(0);
+    await page.waitForTimeout(800);
+
+    // A cancelled swipe leaves the photo centred.
+    const centred = await matrix(page, ".mobile-viewer__strip");
+    await swipe(cdp, c, { x: c.x - 60, y: c.y });
+    await touch(cdp, "touchCancel");
+    expect((await matrix(page, ".mobile-viewer__strip")).x).toBeCloseTo(centred.x, 1);
 
     // A horizontal drag moves the strip by exactly the finger's travel.
     const rest = await matrix(page, ".mobile-viewer__strip");
@@ -104,6 +137,13 @@ for (const scheme of ["light", "dark"] as const) {
       await touch(cdp, "touchEnd");
       await page.waitForTimeout(700);
     }
+    await expect(root).toHaveCount(0);
+
+    // The back button closes with a real tap.
+    await page.locator("img.mobile-library__cell").nth(4).click();
+    await expect(root).toBeVisible();
+    await page.waitForTimeout(900);
+    await page.touchscreen.tap(back.x + 22, back.y + 22);
     await expect(root).toHaveCount(0);
   });
 }
