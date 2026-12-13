@@ -22,9 +22,24 @@ export const GRID_WHEEL_ZOOM_RATE = 0.005;
 // at the full rate a single notch would zoom 2.7x or more.
 const MOUSE_NOTCH_PX = 100;
 const LINE_PX = 16;
+// Scaled displays and some mice report smaller notches (40-100 px). Even a fast
+// pinch stays near 10 px per event, so anything this large is not fingers.
+const FINGER_MAX_PX = 40;
+
+// "gesture": Safari, ends with gestureend. "wheel": ctrl+wheel small enough to
+// be a pinch; no end event. "notch": ctrl + a mouse wheel click.
+export type PinchKind = "gesture" | "wheel" | "notch";
+
+function wheelPx(deltaY: number, deltaMode: number): number {
+  return deltaMode === 1 ? deltaY * LINE_PX : deltaMode === 2 ? deltaY * 800 : deltaY;
+}
+
+export function wheelKind(deltaY: number, deltaMode = 0): PinchKind {
+  return deltaMode !== 0 || Math.abs(wheelPx(deltaY, deltaMode)) >= FINGER_MAX_PX ? "notch" : "wheel";
+}
 
 export function wheelFactor(deltaY: number, deltaMode = 0, rate = WHEEL_ZOOM_RATE): number {
-  const px = deltaMode === 1 ? deltaY * LINE_PX : deltaMode === 2 ? deltaY * 800 : deltaY;
+  const px = wheelPx(deltaY, deltaMode);
   return Math.exp(-px * (Math.abs(px) >= MOUSE_NOTCH_PX ? Math.min(rate, GRID_WHEEL_ZOOM_RATE) : rate));
 }
 
@@ -36,7 +51,7 @@ interface SafariGestureEvent extends Event {
 
 export function listenTrackpadPinch(
   element: HTMLElement,
-  onPinch: (pinch: TrackpadPinch) => void,
+  onPinch: (pinch: TrackpadPinch, kind: PinchKind) => void,
   onEnd?: () => void,
   wheelRate = WHEEL_ZOOM_RATE,
 ): () => void {
@@ -48,7 +63,9 @@ export function listenTrackpadPinch(
     if (!event.ctrlKey) return;
     event.preventDefault();
     if (gestureScale !== null) return;
-    onPinch({ factor: wheelFactor(event.deltaY, event.deltaMode, wheelRate), clientX: event.clientX, clientY: event.clientY });
+    // deltaMode first: Firefox converts line deltas to pixels if deltaY is read before it.
+    const { deltaMode, deltaY, clientX, clientY } = event;
+    onPinch({ factor: wheelFactor(deltaY, deltaMode, wheelRate), clientX, clientY }, wheelKind(deltaY, deltaMode));
   };
   const onGestureStart = (event: Event) => {
     event.preventDefault();
@@ -60,7 +77,7 @@ export function listenTrackpadPinch(
     if (!(gesture.scale > 0)) return;
     const previous = gestureScale ?? 1;
     gestureScale = gesture.scale;
-    onPinch({ factor: gesture.scale / previous, clientX: gesture.clientX, clientY: gesture.clientY });
+    onPinch({ factor: gesture.scale / previous, clientX: gesture.clientX, clientY: gesture.clientY }, "gesture");
   };
   const onGestureEnd = (event: Event) => {
     event.preventDefault();

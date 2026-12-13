@@ -8,6 +8,7 @@ import {
   pinchDirection,
   listenTrackpadPinch,
   wheelFactor,
+  wheelKind,
 } from "./trackpadPinch";
 
 describe("pinch session (#475)", () => {
@@ -99,6 +100,15 @@ describe("wheelFactor", () => {
   });
 });
 
+describe("wheelKind (#615)", () => {
+  it("tells finger-sized steps from mouse wheel notches", () => {
+    for (const px of [1, -4, 12, 30]) expect(wheelKind(px)).toBe("wheel");
+    // 100 % and 150 % display scaling, and Firefox's line deltas.
+    for (const px of [120, -100, 66.7, 48]) expect(wheelKind(px)).toBe("notch");
+    expect(wheelKind(1, 1)).toBe("notch");
+  });
+});
+
 describe("listenTrackpadPinch (#457)", () => {
   let cleanup: (() => void)[] = [];
   afterEach(() => {
@@ -127,7 +137,7 @@ describe("listenTrackpadPinch (#457)", () => {
     const pinch = new WheelEvent("wheel", { ctrlKey: true, deltaY: -20, clientX: 3, clientY: 4, cancelable: true, bubbles: true });
     element.dispatchEvent(pinch);
     expect(pinch.defaultPrevented).toBe(true);
-    expect(onPinch).toHaveBeenCalledWith({ factor: wheelFactor(-20), clientX: 3, clientY: 4 });
+    expect(onPinch).toHaveBeenCalledWith({ factor: wheelFactor(-20), clientX: 3, clientY: 4 }, "wheel");
     element.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, cancelable: true, bubbles: true }));
     expect(onPinch).toHaveBeenCalledTimes(1); // plain scrolling is not a pinch
   });

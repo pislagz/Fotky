@@ -657,6 +657,163 @@ describe("DesktopViewer trackpad pinch (#615)", () => {
   });
 });
 
+describe("DesktopViewer pinch-out to close (#615)", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  function setup(overrides: Partial<AssetListItem> = {}) {
+    mockDetail({ a1: makeDetail("a1") });
+    const onClose = vi.fn();
+    const { container, unmount } = render(
+      <DesktopViewer libraryId={1} items={[makeItem("a1", overrides)]} index={0} onIndexChange={() => {}} onClose={onClose} />,
+    );
+    const stage = screen.getByTestId("desktop-viewer-stage");
+    const still = container.querySelector(".viewer-still") as HTMLElement;
+    const scale = (el: HTMLElement = still) => Number(/scale\(([\d.]+)\)/.exec(el.style.transform)?.[1]);
+    const wheel = (deltaY: number, deltaMode = 0) => fireEvent.wheel(stage, { deltaY, deltaMode, ctrlKey: true, clientX: 300, clientY: 200 });
+    const gesture = (type: string, value: number) => {
+      const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { scale: value, clientX: 300, clientY: 200 });
+      act(() => void stage.dispatchEvent(event));
+    };
+    const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+    return { container, stage, still, scale, wheel, gesture, wait, onClose, unmount };
+  }
+
+  it("shrinks 1:1 below fit, centred, and closes only after the release", () => {
+    const { still, scale, wheel, wait, onClose } = setup();
+    for (let i = 1; i <= 4; i++) {
+      wheel(10);
+      expect(scale()).toBeCloseTo(Math.exp(-0.1 * i), 6);
+      expect(still.style.transform).toContain("translate(0px, 0px)");
+      expect(still.style.transition).toBe("");
+      wait(100); // a slow pinch is still one pinch
+    }
+    expect((screen.getByTestId("viewer-zoom-slider") as HTMLInputElement).value).toBe("1");
+    expect(onClose).not.toHaveBeenCalled();
+    wait(200);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("springs back to fit when released above the threshold", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false })); // motion allowed
+    const { still, scale, wheel, wait, onClose } = setup();
+    for (let i = 0; i < 5; i++) wheel(2);
+    expect(scale()).toBeCloseTo(0.905, 3);
+    wait(200);
+    expect(scale()).toBe(1);
+    expect(still.style.transition).toContain("transform");
+    wait(1000);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("can be taken back: spreading again before the release does not close", () => {
+    const { scale, wheel, wait, onClose } = setup();
+    for (let i = 0; i < 4; i++) wheel(10);
+    for (let i = 0; i < 6; i++) wheel(-10);
+    expect(scale()).toBeCloseTo(Math.exp(0.2), 6);
+    wait(500);
+    expect(scale()).toBeCloseTo(Math.exp(0.2), 6);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("Safari: waits for gestureend however long the fingers rest", () => {
+    const { scale, gesture, wait, onClose } = setup();
+    gesture("gesturestart", 1);
+    gesture("gesturechange", 0.9);
+    gesture("gestureend", 0.9);
+    expect(scale()).toBe(1);
+    expect(onClose).not.toHaveBeenCalled();
+    gesture("gesturestart", 1);
+    gesture("gesturechange", 0.7);
+    expect(scale()).toBeCloseTo(0.7, 6);
+    wait(5000);
+    expect(onClose).not.toHaveBeenCalled();
+    gesture("gestureend", 0.7);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("ctrl + mouse wheel never closes: notches stop at fit, one small step springs back", () => {
+    const { scale, wheel, wait, onClose } = setup();
+    for (const [deltaY, mode] of [[120, 0], [100, 0], [66.7, 0], [48, 0], [3, 1]]) {
+      for (let i = 0; i < 4; i++) {
+        wheel(deltaY, mode);
+        expect(scale()).toBe(1);
+      }
+    }
+    wheel(35);
+    expect(scale()).toBeLessThan(0.85);
+    wait(200);
+    expect(scale()).toBe(1);
+    wait(1000);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("drops a pending close when the viewer goes away first", () => {
+    const { wheel, wait, onClose, unmount } = setup();
+    for (let i = 0; i < 4; i++) wheel(10);
+    unmount();
+    wait(500);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("shrinks a video too", () => {
+    const { container, scale, gesture } = setup({ is_video: true });
+    gesture("gesturestart", 1);
+    gesture("gesturechange", 0.8);
+    expect(scale(container.querySelector(".desktop-viewer__play-button") as HTMLElement)).toBeCloseTo(0.8, 6);
+  });
+
+  it("starts the close zoom from the shrunk photo, into its tile, and ignores later pinches", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    const rect = (left: number, top: number, width: number, height: number) =>
+      ({ left, top, width, height, x: left, y: top, right: left + width, bottom: top + height, toJSON: () => ({}) }) as DOMRect;
+    const { stage, scale, gesture, onClose } = setup();
+    const tile = document.createElement("button");
+    tile.dataset.testid = "library-cell";
+    tile.dataset.assetId = "a1";
+    tile.getBoundingClientRect = () => rect(0, 0, 100, 100);
+    document.body.appendChild(tile);
+    // Like a browser: the measured box follows the stage's own transform.
+    stage.getBoundingClientRect = () => {
+      const s = Number(/scale\(([\d.]+)\)/.exec(stage.style.transform)?.[1] ?? 1);
+      return rect(400 - 400 * s, 300 - 300 * s, 800 * s, 600 * s);
+    };
+    const frames: Keyframe[][] = [];
+    let finish = () => {};
+    const finished = new Promise<void>((resolve) => (finish = resolve));
+    const root = screen.getByTestId("desktop-viewer");
+    for (const el of [root, ...root.querySelectorAll<HTMLElement>("*")]) {
+      el.animate = ((keyframes: Keyframe[]) => {
+        if (el === stage) frames.push(keyframes);
+        return { finished, cancel: () => {} };
+      }) as unknown as typeof el.animate;
+    }
+    try {
+      gesture("gesturestart", 1);
+      gesture("gesturechange", 0.7);
+      gesture("gestureend", 0.7);
+      expect(frames).toHaveLength(1);
+      expect(frames[0][0].transform).toBe("translate(0px, 0px) scale(0.7)");
+      // A square photo fits 600 px, so a 100 px tile is 1/6, centred at 50,50.
+      const end = (String(frames[0][1].transform).match(/-?[\d.]+/g) ?? []).map(Number);
+      expect(end[0]).toBeCloseTo(-350, 4);
+      expect(end[1]).toBeCloseTo(-250, 4);
+      expect(end[2]).toBeCloseTo(1 / 6, 6);
+      // The stage carries the shrink now; the photo inside must not add its own.
+      expect(scale()).toBe(1);
+      expect(stage.style.transform).toBe("");
+      gesture("gesturestart", 1);
+      gesture("gesturechange", 0.5);
+      expect(scale()).toBe(1);
+      expect(onClose).not.toHaveBeenCalled();
+      await act(async () => finish());
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      tile.remove();
+    }
+  });
+});
+
 describe("DesktopViewer fit, zoom and pan (#267)", () => {
   const items = [makeItem("a1", { width: 4000, height: 3000 }), makeItem("a2"), makeItem("a3")];
   function setup(index = 1) {

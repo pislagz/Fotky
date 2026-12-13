@@ -200,6 +200,7 @@ Apple's own iOS 17 tab bar is Library, For You, Albums, Search. This app's bar i
   - Date headers.
   - Hover shows a favorite heart and video duration.
 - **Selection:** click, ⌘-click, ⇧-click range, and drag-select, with a selection count shown.
+- **Viewer pinch** (trackpad): zooms 1:1 about the pointer. Pinching in past the fitted size shrinks the photo with the fingers; released at 85 % or smaller it closes into its grid tile, otherwise it springs back. A ctrl + mouse wheel notch never closes.
 - **Info panel** (toolbar button): one selected photo shows its details; with 2+ selected (D21) a summary: item count (photos/videos split when both), date range ("3–9 Mar 2024"), total size, and the place if they all share one; with nothing selected, "No Selection".
 - **Keyboard:**
   - Arrow keys to move, Space or Enter to open, Esc to close. Up/Down remember the column they started in, so passing through a full-width row (the Days lead photo) or a short last row returns to the same column on the next normal row. With nothing selected the first Down selects the first photo.
