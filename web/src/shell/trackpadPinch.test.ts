@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installBlockPageZoom } from "./blockPageZoom";
 import {
+  GRID_WHEEL_ZOOM_RATE,
   PINCH_MAX_SCALE,
   PINCH_SETTLE_MS,
   createPinchSession,
   pinchDirection,
   listenTrackpadPinch,
   wheelFactor,
+  wheelKind,
 } from "./trackpadPinch";
 
 describe("pinch session (#475)", () => {
@@ -87,6 +89,24 @@ describe("wheelFactor", () => {
     expect(wheelFactor(0)).toBe(1);
     expect(wheelFactor(-1, 1)).toBeCloseTo(wheelFactor(-16));
   });
+
+  it("gives back the exact scale the browser encoded as -100 * ln(scale) (#615)", () => {
+    for (const scale of [0.6, 0.98, 1.02, 1.5, 2.5]) expect(wheelFactor(-100 * Math.log(scale))).toBeCloseTo(scale, 10);
+  });
+
+  it("keeps a ctrl + mouse wheel notch and the grid on the gentler rate", () => {
+    expect(wheelFactor(-100)).toBeCloseTo(Math.exp(0.5));
+    expect(wheelFactor(-20, 0, GRID_WHEEL_ZOOM_RATE)).toBeCloseTo(Math.exp(0.1));
+  });
+});
+
+describe("wheelKind (#615)", () => {
+  it("tells finger-sized steps from mouse wheel notches", () => {
+    for (const px of [1, -4, 12, 30]) expect(wheelKind(px)).toBe("wheel");
+    // 100 % and 150 % display scaling, and Firefox's line deltas.
+    for (const px of [120, -100, 66.7, 48]) expect(wheelKind(px)).toBe("notch");
+    expect(wheelKind(1, 1)).toBe("notch");
+  });
 });
 
 describe("listenTrackpadPinch (#457)", () => {
@@ -117,7 +137,7 @@ describe("listenTrackpadPinch (#457)", () => {
     const pinch = new WheelEvent("wheel", { ctrlKey: true, deltaY: -20, clientX: 3, clientY: 4, cancelable: true, bubbles: true });
     element.dispatchEvent(pinch);
     expect(pinch.defaultPrevented).toBe(true);
-    expect(onPinch).toHaveBeenCalledWith({ factor: wheelFactor(-20), clientX: 3, clientY: 4 });
+    expect(onPinch).toHaveBeenCalledWith({ factor: wheelFactor(-20), clientX: 3, clientY: 4 }, "wheel");
     element.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, cancelable: true, bubbles: true }));
     expect(onPinch).toHaveBeenCalledTimes(1); // plain scrolling is not a pinch
   });

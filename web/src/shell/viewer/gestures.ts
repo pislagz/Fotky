@@ -337,6 +337,18 @@ export function wheelFitDismisses(delta: { dx: number; dy: number }, velocityY: 
   return delta.dy > DISMISS_DISTANCE_PX || (velocityY > DISMISS_VELOCITY && delta.dy >= WHEEL_FLICK_MIN_PX);
 }
 
+// #615 desktop pinch past fit: the photo shrinks 1:1 about the stage centre.
+// Released at or below PINCH_CLOSE_SCALE the viewer closes, else it springs back.
+export const PINCH_CLOSE_SCALE = 0.85;
+export const PINCH_OUT_MIN = 0.3;
+// A ctrl+wheel pinch has no end event and looks like a smooth mouse wheel, so a
+// close also needs this many shrinking events: one notch is one event.
+export const PINCH_CLOSE_MIN_EVENTS = 3;
+
+export function pinchOutView(scale: number): View {
+  return { scale: clamp(scale, PINCH_OUT_MIN, ZOOM_MIN), x: 0, y: 0 };
+}
+
 // Wheel zoom: ctrl+wheel deltaY (trackpad pinch) to a scale factor.
 export function wheelScale(scale: number, deltaY: number): number {
   return clampZoom(scale * Math.exp(-deltaY * 0.01));
