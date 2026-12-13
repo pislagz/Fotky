@@ -1,5 +1,6 @@
 import { flowBusy } from "../export/exportModel";
 import { type CSSProperties, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { AssetListItem } from "../../api";
 import { assetAlt } from "../assetAlt";
 import { Icon } from "../icons";
@@ -21,7 +22,8 @@ import { useZoomTransition } from "./useZoomTransition";
 import { gridThumbUrl, previewThumbUrl } from "./mediaUrls";
 import { ViewerStill } from "./ViewerStill";
 import * as g from "./gestures";
-import { listenTrackpadPinch, PINCH_SMOOTH_MS } from "../trackpadPinch";
+import { type PinchKind, type TrackpadPinch, PINCH_SETTLE_MS, listenTrackpadPinch } from "../trackpadPinch";
+import { type ZoomFrame, dragFrame, frameTransform } from "./zoomTransition";
 import { formatShortPlaceName } from "./viewerInfo";
 import { type ViewerTitle, formatDesktopTitle } from "./viewerTitle";
 import { useChromeVisibility } from "./useChromeVisibility";
@@ -56,7 +58,25 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
   const item = items[index];
   // #220: zoom from / back into the tile of the item being shown.
   const { zoomOut } = useZoomTransition({ rootRef, stageRef, item });
-  const { closing, dismiss } = useDismiss(onCloseNow, zoomOut);
+  // #615: after a pinch-out the close starts from the shrunk photo. The shrink is
+  // drawn on the photo, but the zoom measures and animates the stage, so hand it
+  // over within one task (no paint in between). Without a zoom (null) the photo
+  // stays shrunk and fades.
+  const zoomOutFrom = (from?: ZoomFrame) => {
+    const stage = stageRef.current;
+    if (!from || !stage) return zoomOut(from);
+    stage.style.transform = frameTransform(from);
+    const zoom = zoomOut(from);
+    stage.style.transform = "";
+    if (zoom) {
+      flushSync(() => {
+        setAnimating(false);
+        setView(g.FIT);
+      });
+    }
+    return zoom;
+  };
+  const { closing, dismiss } = useDismiss<ZoomFrame>(onCloseNow, zoomOutFrom);
   const onClose = useCallback(() => dismiss(), [dismiss]);
   const linkShared = useLibraryShared(libraryId);
   const { detail, failed: detailFailed } = useAssetDetailState(libraryId, item?.id ?? null);
@@ -201,49 +221,72 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
     setView((value) => g.toggleZoom(value, { x: event.clientX - centre.x, y: event.clientY - centre.y }, fit, box));
   }
 
-  // #457/#475: trackpad pinch (ctrl+wheel, or Safari gesture events) zooms
-  // about the pointer. Each event moves a target scale in proportion to the
-  // fingers; the picture eases toward it every frame (time constant
-  // PINCH_SMOOTH_MS), so it tracks the pinch instead of jumping per event.
+  // #457/#615: trackpad pinch (ctrl+wheel, or Safari gesture events) zooms
+  // about the pointer, 1:1 with the fingers: every event is applied in full and
+  // drawn at once (flushSync), with no easing. The flush also keeps viewRef
+  // current when several events arrive within one frame.
+  // Below fit the photo keeps shrinking with the fingers; settlePinch decides on
+  // release. A mouse wheel notch stops at fit, so it can never start a close.
+  const pinchOut = useRef<{ events: number; timer: number | null }>({ events: 0, timer: null });
+  function onPinch({ factor, clientX, clientY }: TrackpadPinch, kind: PinchKind) {
+    if (pageTimer.current !== null || closing || rootRef.current?.dataset.zoomClosing === "1") return;
+    clearPinchTimer();
+    const { box, centre, fit } = geometry();
+    const from = viewRef.current;
+    let scaleTo = Math.min(g.ZOOM_MAX, from.scale * factor);
+    if (scaleTo < g.ZOOM_MIN && (kind === "notch" || dragRef.current)) scaleTo = g.ZOOM_MIN;
+    const focal = { x: clientX - centre.x, y: clientY - centre.y };
+    flushSync(() => {
+      setAnimating(false);
+      setView(scaleTo <= g.ZOOM_MIN ? g.pinchOutView(scaleTo) : g.zoomView(from, scaleTo, focal, fit, box));
+    });
+    if (scaleTo >= g.ZOOM_MIN) {
+      pinchOut.current.events = 0;
+      return;
+    }
+    if (kind === "gesture") {
+      pinchOut.current.events = g.PINCH_CLOSE_MIN_EVENTS; // never a mouse wheel
+      return;
+    }
+    if (factor < 1) pinchOut.current.events += 1;
+    // ctrl+wheel has no end event: a short silence is the release.
+    pinchOut.current.timer = window.setTimeout(() => settlePinchRef.current(), PINCH_SETTLE_MS);
+  }
+  function clearPinchTimer() {
+    if (pinchOut.current.timer !== null) window.clearTimeout(pinchOut.current.timer);
+    pinchOut.current.timer = null;
+  }
+  function settlePinch() {
+    clearPinchTimer();
+    const { events } = pinchOut.current;
+    pinchOut.current.events = 0;
+    const shrunk = viewRef.current.scale;
+    if (shrunk >= g.ZOOM_MIN || dragRef.current || closing || rootRef.current?.dataset.zoomClosing === "1") return;
+    if (shrunk <= g.PINCH_CLOSE_SCALE && events >= g.PINCH_CLOSE_MIN_EVENTS) {
+      dismiss(dragFrame({ x: 0, y: 0 }, shrunk));
+      return;
+    }
+    setAnimating(!prefersReducedMotion());
+    setView(g.FIT);
+  }
+  const onPinchRef = useRef(onPinch);
+  onPinchRef.current = onPinch;
+  const settlePinchRef = useRef(settlePinch);
+  settlePinchRef.current = settlePinch;
+  useEffect(() => clearPinchTimer, []);
   // Added natively (not onWheel) because React's wheel listener is passive and
-  // cannot stop the browser zooming the whole page.
-  const pinchRef = useRef<{ target: number; focal: g.Point; raf: number | null; last: number }>({
-    target: 1,
-    focal: { x: 0, y: 0 },
-    raf: null,
-    last: 0,
-  });
-  useEffect(() => () => {
-    if (pinchRef.current.raf !== null) cancelAnimationFrame(pinchRef.current.raf);
-  }, []);
+  // cannot stop the browser zooming the whole page. Attached once, not per
+  // render: the listener holds Safari's running scale for the whole gesture.
+  const hasItem = item !== undefined;
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
-    const pinch = pinchRef.current;
-    const frame = (now: number) => {
-      const { box, fit } = geometry();
-      const current = viewRef.current;
-      const dt = Math.min(64, now - pinch.last);
-      pinch.last = now;
-      const gap = Math.log(pinch.target / current.scale);
-      const done = Math.abs(gap) < 0.002;
-      const scale = done ? pinch.target : current.scale * Math.exp(gap * (1 - Math.exp(-dt / PINCH_SMOOTH_MS)));
-      const next = g.zoomView(current, scale, pinch.focal, fit, box);
-      setView(next.scale <= g.ZOOM_MIN ? g.FIT : next);
-      pinch.raf = done ? null : requestAnimationFrame(frame);
-    };
-    return listenTrackpadPinch(stage, ({ factor, clientX, clientY }) => {
-      const { centre } = geometry();
-      pinch.focal = { x: clientX - centre.x, y: clientY - centre.y };
-      setAnimating(false);
-      if (pinch.raf === null) {
-        pinch.target = viewRef.current.scale;
-        pinch.last = performance.now();
-        pinch.raf = requestAnimationFrame(frame);
-      }
-      pinch.target = g.clampZoom(pinch.target * factor);
-    });
-  });
+    return listenTrackpadPinch(
+      stage,
+      (pinch, kind) => onPinchRef.current(pinch, kind),
+      () => settlePinchRef.current(),
+    );
+  }, [hasItem]);
 
   // #267: the drag follows the mouse on the window, so leaving the stage
   // mid-drag still pans (clamped at the edge) instead of freezing the photo.
@@ -253,6 +296,7 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
 
   function onMediaMouseDown(event: MouseEvent) {
     if (event.button !== 0 || pageTimer.current !== null) return;
+    if (viewRef.current.scale < g.ZOOM_MIN) return; // #615: a pinch-out is still settling
     event.preventDefault();
     setAnimating(false);
     endDragRef.current?.();
@@ -332,6 +376,11 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
     // is held, the plain arrow at fit (no click-to-zoom, only double-click).
     cursor: dragging ? "grabbing" : scale > 1 ? "grab" : "default",
   };
+  // Videos do not zoom, but they shrink with a pinch-out like a photo.
+  const videoTransform: CSSProperties = {
+    transform: scale < g.ZOOM_MIN ? `scale(${scale})` : undefined,
+    transition: animating ? mediaTransform.transition : undefined,
+  };
   const isFull = media.showingOriginal || media.wantsOriginal;
   const alt = assetAlt({ ...item, title: detail?.title });
   const stillSrc = media.showingOriginal ? media.showOriginalSrc : media.wantsOriginal ? media.originalSrc : media.previewSrc;
@@ -372,7 +421,7 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
             min={g.ZOOM_MIN}
             max={g.ZOOM_MAX}
             step={0.01}
-            value={scale}
+            value={Math.max(g.ZOOM_MIN, scale)}
             onChange={setZoom}
             onStep={(direction) => setZoom(scale + direction * ZOOM_STEP)}
             testId="viewer-zoom-slider"
@@ -438,7 +487,7 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
         >
           {media.isVideo ? (
             media.videoPlaying ? (
-              <video className="desktop-viewer__media" src={media.originalSrc} controls
+              <video className="desktop-viewer__media" src={media.originalSrc} controls style={videoTransform}
                 autoPlay
                 onPlay={() => setVideoRunning(true)}
                 onPause={() => setVideoRunning(false)}
@@ -447,7 +496,7 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
                 data-testid="viewer-video"
               />
             ) : (
-              <button type="button" className="desktop-viewer__play-button" onClick={() => media.startVideo()} aria-label="Play video">
+              <button type="button" className="desktop-viewer__play-button" style={videoTransform} onClick={() => media.startVideo()} aria-label="Play video">
                 <img className="desktop-viewer__media" src={media.previewSrc} alt={assetAlt({ ...item, title: detail?.title })} />
                 <Icon name="play" size={56} className="mobile-viewer__play-icon" />
               </button>
@@ -462,6 +511,7 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
                 <video
                   className="desktop-viewer__media"
                   src={media.liveVideoSrc}
+                  style={videoTransform}
                   autoPlay
                   muted
                   loop
