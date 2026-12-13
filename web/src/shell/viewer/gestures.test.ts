@@ -118,6 +118,50 @@ describe("zoom", () => {
   });
 });
 
+describe("iPhone pinch and zoomed pan (#616)", () => {
+  const box = { w: 400, h: 800 };
+  const fit = g.fitSize({ w: 4000, h: 3000 }, box); // 400 x 300
+
+  // Where a point of the photo (relative to its centre, at 1x) is drawn.
+  const at = (view: g.View, p: g.Point) => ({ x: view.x + view.scale * p.x, y: view.y + view.scale * p.y });
+  const contentAt = (view: g.View, s: g.Point) => ({ x: (s.x - view.x) / view.scale, y: (s.y - view.y) / view.scale });
+
+  it.each([
+    ["zooming in off-centre", g.FIT, { x: -50, y: -20 }, { x: 50, y: 20 }, { x: -150, y: -90 }, { x: 170, y: 38 }],
+    ["zooming out below fit", g.FIT, { x: -100, y: 0 }, { x: 100, y: 0 }, { x: -30, y: 60 }, { x: 110, y: 60 }],
+    ["moving both fingers", { scale: 3, x: 40, y: -10 }, { x: 0, y: 0 }, { x: 80, y: 0 }, { x: 190, y: 300 }, { x: 270, y: 300 }],
+  ])("keeps the photo under both fingers: %s", (_name, start, a0, b0, a1, b1) => {
+    const mid = (a: g.Point, b: g.Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    const len = (a: g.Point, b: g.Point) => Math.hypot(a.x - b.x, a.y - b.y);
+    const view = g.pinchView(start, len(a1, b1) / len(a0, b0), mid(a0, b0), mid(a1, b1));
+    expect(view.scale).toBeCloseTo((start.scale * len(a1, b1)) / len(a0, b0));
+    for (const [from, to] of [[a0, a1], [b0, b1]]) {
+      expect(at(view, contentAt(start, from)).x).toBeCloseTo(to.x);
+      expect(at(view, contentAt(start, from)).y).toBeCloseTo(to.y);
+    }
+  });
+
+  it("limits only the far ends of a pinch", () => {
+    const o = { x: 0, y: 0 };
+    expect(g.pinchView(g.FIT, 0.01, o, o).scale).toBe(g.PINCH_MIN);
+    expect(g.pinchView(g.FIT, 40, o, o).scale).toBeLessThanOrEqual(6.5);
+  });
+
+  it("pans 1:1 up to the edge, then resists and reports the travel past the top edge", () => {
+    const start = { scale: 4, x: 0, y: 0 }; // 1600 x 1200 drawn: bounds 600 / 200
+    expect(g.panView(start, -120, 150, fit, box)).toEqual({ view: { scale: 4, x: -120, y: 150 }, pastTop: 0 });
+    const past = g.panView(start, 0, 260, fit, box);
+    expect(past.pastTop).toBe(60);
+    expect(past.view.y).toBeGreaterThan(200);
+    expect(past.view.y).toBeLessThan(260);
+    expect(g.panView(start, 0, -260, fit, box).pastTop).toBe(0); // the bottom edge never closes
+  });
+
+  it("does not jump when a pan starts outside the bounds", () => {
+    expect(g.panView({ scale: 1.5, x: 250, y: 90 }, 0, 0, fit, box).view).toEqual({ scale: 1.5, x: 250, y: 90 });
+  });
+});
+
 describe("desktop mouse drag at fit (#267)", () => {
   const box = { w: 1440, h: 856 };
   it("follows the locked axis, and only downwards for dismiss", () => {

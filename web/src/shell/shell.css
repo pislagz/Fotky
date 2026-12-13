@@ -155,6 +155,11 @@ body {
   pointer-events: none;
 }
 
+/* #616: photo-only viewer (setImmersiveStatusBar in themeColor.ts). */
+.is-immersive .status-bar-sample {
+  background-color: var(--color-black);
+}
+
 /* #418: iOS standalone cold start reports a viewport ~59px short. appHeight.ts
    sets --app-height (and this class) only there; everywhere else the rules
    above apply unchanged. */
@@ -3204,37 +3209,40 @@ html.has-app-height .shell--mobile {
     visibility 0s linear var(--dur-chrome); /* motion-allow: delay, not a duration */
 }
 
-/* Blurred bar material (#538): sibling layers of the bars, direct children of the
-   viewer. The bars fade with opacity, which would cut a child layer off from the
-   photo behind it, so the layers carry their own opacity (same chrome fade) and
-   hold no text. Heights come from --viewer-top-h / --viewer-bottom-h. */
-.mobile-viewer__bar-bg {
-  position: absolute;
-  left: 0;
-  right: 0;
-  z-index: 1;
-  background: var(--material-bar);
-  -webkit-backdrop-filter: var(--blur-bar);
-  backdrop-filter: var(--blur-bar);
+/* #616: the photo fills the screen and the bars float over it. Only their
+   controls take touches; a tap, swipe or pinch between them reaches the photo. */
+.mobile-viewer__topbar,
+.mobile-viewer__bottombar {
   pointer-events: none;
-  opacity: var(--viewer-chrome-alpha, 1);
+}
+
+.mobile-viewer__topbar > button,
+.mobile-viewer__topbar > .viewer-more,
+.mobile-viewer__filmstrip,
+.mobile-viewer__icon-row > button {
+  pointer-events: auto;
+}
+
+.mobile-viewer.is-chrome-hidden .mobile-viewer__topbar > *,
+.mobile-viewer.is-chrome-hidden .mobile-viewer__filmstrip,
+.mobile-viewer.is-chrome-hidden .mobile-viewer__icon-row > * {
+  pointer-events: none;
+}
+
+.mobile-viewer__live-badge,
+.mobile-viewer .viewer-outside-banner {
   transition: opacity var(--dur-chrome) ease-in-out;
 }
 
-.mobile-viewer__bar-bg--bottom {
-  bottom: 0;
-  height: calc(var(--viewer-bottom-h, 120px) + 24px);
-  -webkit-mask-image: linear-gradient(to top, var(--color-black) 0%, var(--color-black) 65%, transparent 100%);
-  mask-image: linear-gradient(to top, var(--color-black) 0%, var(--color-black) 65%, transparent 100%);
-}
-
-.mobile-viewer.is-chrome-hidden .mobile-viewer__bar-bg {
+.mobile-viewer.is-chrome-hidden .mobile-viewer__live-badge,
+.mobile-viewer.is-chrome-hidden .viewer-outside-banner {
   opacity: 0;
 }
 
 .mobile-viewer__bottombar {
   position: relative;
   z-index: 2;
+  margin-top: auto;
 }
 
 .mobile-viewer__topbar {
@@ -3245,12 +3253,15 @@ html.has-app-height .shell--mobile {
     max(var(--space-8), env(safe-area-inset-left));
 }
 
+/* iOS Photos: the buttons end 28pt above the screen edge, 6pt into the 34pt
+   home-indicator inset. */
 .mobile-viewer__bottombar {
-  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: 0 env(safe-area-inset-right) max(var(--space-16), calc(var(--safe-bottom) - var(--space-6)))
+    env(safe-area-inset-left);
 }
 
 .mobile-viewer__title {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -3292,32 +3303,13 @@ html.has-app-height .shell--mobile {
 }
 
 
-/* #131: read-only status (the library is view-only), not a tappable control:
-   no pointer cursor, no button chrome. #190: a solid secondary-label tint
-   (not an opacity fade) so the heart keeps its contrast on light chrome. */
-.mobile-viewer__status,
-.mobile-viewer__slot {
-  width: 44px;
-  height: 52px;
-}
-
 /* #394: the bottom buttons are the shared round glass buttons (#382); the
    glass look comes from .mobile-library__glass-button, this only sets the
-   size. The 44 px hit area is the button itself. */
+   size: 48pt circles, as in iOS Photos (#616). */
 .mobile-viewer__bar-button {
-  width: 44px;
+  width: 48px;
+  height: 48px;
   padding: 0;
-}
-
-.mobile-viewer__status {
-  width: 44px;
-  height: 52px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: default;
-  color: var(--color-label-status);
-  pointer-events: none;
 }
 
 
@@ -3326,8 +3318,8 @@ html.has-app-height .shell--mobile {
 }
 
 .mobile-viewer__stage {
-  position: relative;
-  flex: 1;
+  position: absolute;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3354,6 +3346,12 @@ html.has-app-height .shell--mobile {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+/* A playing video has native controls along its bottom edge: keep them clear of the bars. */
+.mobile-viewer__page.has-controls {
+  box-sizing: border-box;
+  padding: var(--viewer-top-h, 60px) 0 var(--viewer-bottom-h, 120px);
 }
 
 .mobile-viewer__page--prev {
@@ -3399,7 +3397,7 @@ html.has-app-height .shell--mobile {
 
 .mobile-viewer__original-badge {
   position: absolute;
-  top: 10px;
+  top: calc(var(--viewer-top-h, 60px) + 10px);
   left: 50%;
   transform: translateX(-50%);
   padding: var(--space-4) var(--space-10);
@@ -3445,7 +3443,7 @@ html.has-app-height .shell--mobile {
 
 .mobile-viewer__live-badge {
   position: absolute;
-  top: 10px;
+  top: calc(var(--viewer-top-h, 60px) + 10px);
   left: 10px;
   z-index: 3;
   color: var(--color-white);
@@ -3467,23 +3465,21 @@ html.has-app-height .shell--mobile {
   color: var(--color-on-dark-play);
 }
 
-/* Fixed slots (share, favourite, download original, info): a missing control
-   leaves its slot empty instead of moving the others. */
 .mobile-viewer__icon-row {
-  display: grid;
-  grid-template-columns: repeat(4, 44px);
-  justify-content: space-between;
+  display: flex;
   align-items: center;
-  padding: 0 var(--space-24);
-}
-
-.mobile-viewer__icon-row > * {
-  justify-self: center;
+  justify-content: space-between;
+  padding: 0 28px;
 }
 
 .mobile-viewer__filmstrip {
   --filmstrip-slit-bg: var(--color-slit-bg);
-  margin: var(--space-6) 0 var(--space-10);
+  margin: var(--space-6) 0 19px;
+}
+
+/* Above the bottom bar, which floats over the photo. */
+.mobile-viewer .viewer-outside-banner {
+  bottom: calc(var(--viewer-bottom-h, 120px) + 16px);
 }
 
 /* #548: Info is a sheet under the photo. Nothing here changes layout while a
@@ -3500,18 +3496,19 @@ html.has-app-height .shell--mobile {
   /* #594: not shrunk onto a dark backdrop; moved up and zoomed in to cover the
      area above the sheet. */
   transform-origin: 50% 50%;
-  /* The stage box starts under the top bar; the zoomed photo must reach y=0, so
-     it is not clipped to that box (the viewer root clips at the screen edge). */
+  /* Not clipped to its own (moved, scaled) box; the viewer root clips at the
+     screen edge. */
   overflow: visible;
   transform: translateY(calc(var(--info-p) * var(--info-photo-ty, 0px)))
     scale(calc(1 + var(--info-p) * (var(--info-photo-scale, 1) - 1)));
   will-change: transform;
 }
 
+/* No pointer-events here: an open sheet hides these, and whenever they are
+   visible they must work (#616). */
 .mobile-viewer.has-info .mobile-viewer__topbar,
 .mobile-viewer.has-info .mobile-viewer__filmstrip {
   opacity: calc(1 - var(--info-p));
-  pointer-events: none;
 }
 
 .mobile-viewer.has-info.is-info-open .mobile-viewer__topbar,
@@ -3523,10 +3520,6 @@ html.has-app-height .shell--mobile {
   position: relative;
   z-index: 3;
   pointer-events: none;
-}
-
-.mobile-viewer.has-info .mobile-viewer__icon-row > * {
-  pointer-events: auto;
 }
 
 .mobile-viewer[data-info-motion="settle"],

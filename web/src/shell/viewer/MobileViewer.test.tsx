@@ -509,19 +509,13 @@ describe("MobileViewer", () => {
     expect(screen.queryByTestId("viewer-live-video")).toBeNull();
   });
 
-  it("shows a favorite indicator with no tappable control, and no edit/delete controls", () => {
+  it("has no edit, delete or favorite controls (view-only)", () => {
     const items = [makeItem("a1", { favorite: true })];
     mockDetail({ a1: makeDetail("a1") });
 
     render(<MobileViewer libraryId={1} items={items} index={0} onIndexChange={() => {}} onClose={() => {}} />);
 
-    const favorite = screen.getByLabelText("Favorite");
-    expect(favorite.tagName).toBe("SPAN");
-    // #131: read-only status, not a button look-alike.
-    expect(favorite.getAttribute("role")).toBe("img");
-    expect(favorite.className).toContain("mobile-viewer__status");
-    expect(screen.queryByLabelText(/delete/i)).toBeNull();
-    expect(screen.queryByLabelText(/edit/i)).toBeNull();
+    expect(screen.queryByLabelText(/delete|trash|edit|favorite/i)).toBeNull();
   });
 
   it("tapping the top-right More button opens its menu, and Info from it opens the sheet (#485)", async () => {
@@ -931,15 +925,6 @@ describe("MobileViewer", () => {
   });
 });
 
-describe("favorite status styling (#131)", () => {
-  it("is non-interactive in CSS", () => {
-    const css = readFileSync(join(__dirname, "..", "shell.css"), "utf-8");
-    const rule = css.match(/\.mobile-viewer__status \{[^}]*\}/)?.[0] ?? "";
-    expect(rule).toContain("cursor: default");
-    expect(rule).toContain("pointer-events: none");
-  });
-});
-
 describe("MobileViewer Info layout (#548b, #112, #586)", () => {
   const css = () => readFileSync(join(__dirname, "..", "shell.css"), "utf-8");
   it("the sheet and photo move by transform from --info-p only, with a measured resting box", () => {
@@ -1162,8 +1147,9 @@ describe("MobileViewer chrome (#211, #111, #131)", () => {
     expect(document.querySelector(".mobile-viewer__title-secondary")?.textContent).toBe("14:07");
   });
 
-  it("every icon button is at least 44 x 44, and the bar buttons 44 x 44 glass (shell.css)", () => {
+  it("top buttons are 44pt and bottom buttons 48pt circles at the iOS positions (#616)", () => {
     const css = readFileSync(join(__dirname, "..", "shell.css"), "utf-8");
+    const phone = readFileSync(join(__dirname, "..", "phone27.css"), "utf-8");
     const block = (selector: string) => {
       const start = css.indexOf(`\n${selector} {`);
       expect(start, selector).toBeGreaterThan(-1);
@@ -1171,58 +1157,54 @@ describe("MobileViewer chrome (#211, #111, #131)", () => {
     };
     const size = (b: string) => [/width:\s*(\d+)px/.exec(b)?.[1], /height:\s*(\d+)px/.exec(b)?.[1]].map(Number);
     expect(size(block(".mobile-viewer__icon-button"))).toEqual([44, 44]);
-    expect(size(block(".mobile-viewer__status"))).toEqual([44, 52]);
-    // #394: the bar buttons are round glass buttons, 44 wide (height from the glass class).
-    expect(/width:\s*44px/.test(block(".mobile-viewer__bar-button"))).toBe(true);
-    expect(/height:\s*44px/.test(block(".mobile-library__glass-button"))).toBe(true);
+    expect(size(block(".mobile-viewer__bar-button"))).toEqual([48, 48]);
+    expect(block(".mobile-viewer__icon-row")).toContain("padding: 0 28px");
+    expect(phone).toMatch(/display-mode: standalone\) \{\s*\.shell--mobile \.mobile-viewer__topbar \{\s*padding-top: var\(--safe-top\)/);
+  });
+
+  it("no rule makes the top buttons dead while a closed Info sheet is still mounted (#616)", () => {
+    const css = readFileSync(join(__dirname, "..", "shell.css"), "utf-8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const dead = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, sel, body]) => sel.includes("has-info") && /topbar|filmstrip/.test(sel) && /pointer-events:\s*none/.test(body))
+      .map(([, sel]) => sel.trim());
+    expect(dead).toEqual([]);
+    expect(css).toMatch(/\.mobile-viewer__topbar > button,[^{}]*\{\s*pointer-events: auto;/);
   });
 
   it("styles the bottom buttons as the shared glass buttons without duplicating the glass CSS (#394)", async () => {
     setup({ favorite: true }, { has_edited: true });
     await screen.findByLabelText("Share");
-    for (const label of ["Share", "Info"]) {
-      const b = screen.getByLabelText(label);
-      expect(b.className).toContain("mobile-library__glass-button");
-      expect(b.className).toContain("mobile-viewer__bar-button");
-    }
+    const share = screen.getByLabelText("Share");
+    expect(share.className).toContain("mobile-library__glass-button");
+    expect(share.className).toContain("mobile-viewer__bar-button");
     const css = readFileSync(join(__dirname, "..", "shell.css"), "utf-8");
     const start = css.indexOf("\n.mobile-viewer__bar-button {");
     expect(css.slice(start, css.indexOf("}", start))).not.toMatch(/background|backdrop-filter/);
   });
 
-  it("the bar has fixed slots in the order Share, Favorite, empty, Info (no Download, #507)", async () => {
+  it("the bar is only Share, left, and Info, right (#616; no Download, #507)", async () => {
     setup({ favorite: true }, { has_edited: true });
-    const row = document.querySelector(".mobile-viewer__icon-row") as HTMLElement;
     await screen.findByLabelText("Share");
-    expect(row.children).toHaveLength(4);
-    expect([...row.children].map((c) => c.getAttribute("aria-label"))).toEqual(["Share", "Favorite", null, "Info"]);
+    const row = [...document.querySelector(".mobile-viewer__icon-row")!.children];
+    expect(row.map((c) => c.getAttribute("aria-label"))).toEqual(["Share", "Info"]);
+    for (const button of row) expect(button.className).toBe("mobile-library__glass-button mobile-viewer__bar-button");
   });
 
-  it("keeps the empty slots when the favourite is absent", () => {
-    setup();
-    const row = document.querySelector(".mobile-viewer__icon-row") as HTMLElement;
-    expect(row.children).toHaveLength(4);
-    expect(row.querySelectorAll(".mobile-viewer__slot")).toHaveLength(2);
-  });
-
-  it("the favourite heart is a status, not a button", () => {
-    setup({ favorite: true });
-    const heart = screen.getByLabelText("Favorite");
-    expect(heart.tagName).not.toBe("BUTTON");
-    expect(heart.getAttribute("role")).toBe("img");
-    expect(heart.closest("button")).toBeNull();
-    expect(heart.hasAttribute("tabindex")).toBe(false);
-    expect(screen.queryByRole("button", { name: "Favorite" })).toBeNull();
+  it("the title is a glass capsule; the photo fills the screen under the bars (#616)", () => {
+    const phone = readFileSync(join(__dirname, "..", "phone27.css"), "utf-8");
     const css = readFileSync(join(__dirname, "..", "shell.css"), "utf-8");
-    const rule = css.slice(css.indexOf(".mobile-viewer__status {"), css.indexOf("}", css.indexOf(".mobile-viewer__status {")));
-    expect(rule).toContain("pointer-events: none");
-    expect(rule).toContain("cursor: default");
+    const title = /\.shell--mobile \.mobile-viewer__title \{([^}]*)\}/.exec(phone)?.[1] ?? "";
+    expect(title).toContain("background: var(--glass-button)");
+    expect(title).toContain("border-radius: var(--radius-pill)");
+    expect(title).toContain("var(--shadow-glass)");
+    expect(phone).toMatch(/\.shell--mobile \.mobile-viewer__bar-button \{[^}]*backdrop-filter: var\(--blur-glass\)/);
+    expect(css).toMatch(/\n\.mobile-viewer__stage \{\s*position: absolute;\s*inset: 0;/);
   });
 
-  it("the filmstrip sits directly above the bottom toolbar, inside one bar over a blur layer", () => {
+  it("the filmstrip sits directly above the bottom toolbar, inside one bar with no material behind it (#616)", () => {
     setup();
     const bar = document.querySelector(".mobile-viewer__bottombar") as HTMLElement;
-    // #538: the blur layer is a sibling of the bar, not a child.
+    expect(document.querySelector(".mobile-viewer__bar-bg")).toBeNull();
     expect([...bar.children].map((c) => c.className.split(" ")[0])).toEqual([
       "mobile-viewer__filmstrip",
       "mobile-viewer__icon-row",
@@ -1332,5 +1314,259 @@ describe("MobileViewer Info sheet drag (#548a)", () => {
     fireEvent.touchMove(sheet, { touches: [{ clientX: 200, clientY: 500 }] });
     expect(Number(root.style.getPropertyValue("--info-p"))).toBeLessThan(1);
     expect(root).toHaveAttribute("data-info-motion", "drag");
+  });
+});
+
+describe("MobileViewer photo-only state and zoomed close (#616)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.stubGlobal("innerWidth", 1024);
+    vi.stubGlobal("innerHeight", 768);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    document.documentElement.classList.remove("is-immersive");
+  });
+
+  type XY = [number, number];
+  const touches = (...points: XY[]) => ({ touches: points.map(([clientX, clientY]) => ({ clientX, clientY })) });
+  const hidden = () => screen.getByTestId("mobile-viewer").className.includes("is-chrome-hidden");
+  const still = () => document.querySelector(".viewer-still") as HTMLElement;
+  const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+  function setup(overrides: Partial<AssetListItem> = {}) {
+    mockDetail({ a1: makeDetail("a1"), a2: makeDetail("a2"), a3: makeDetail("a3") });
+    const onClose = vi.fn();
+    const onIndexChange = vi.fn();
+    const items = [makeItem("a1", { width: 1000, height: 1000, ...overrides }), makeItem("a2"), makeItem("a3")];
+    render(<MobileViewer libraryId={1} items={items} index={0} onIndexChange={onIndexChange} onClose={onClose} />);
+    return { stage: screen.getByTestId("mobile-viewer-stage"), onClose, onIndexChange };
+  }
+  // Window 1024 x 768: fit is 768 square; 2x draws 1536, so the pan bounds are 256 / 384.
+  function pinchTo2x(stage: HTMLElement) {
+    fireEvent.touchStart(stage, touches([462, 384], [562, 384]));
+    fireEvent.touchMove(stage, touches([412, 384], [612, 384]));
+    fireEvent.touchEnd(stage, touches());
+  }
+  const tap = (stage: HTMLElement) => {
+    fireEvent.touchStart(stage, touches([300, 300]));
+    fireEvent.touchEnd(stage, touches());
+    wait(300);
+  };
+
+  it("zooming in by pinch hides the chrome; a tap while zoomed brings it back and keeps the zoom", () => {
+    const { stage } = setup();
+    pinchTo2x(stage);
+    expect(hidden()).toBe(true);
+    expect(document.documentElement.classList.contains("is-immersive")).toBe(true);
+    wait(400);
+    tap(stage);
+    expect(hidden()).toBe(false);
+    expect(document.documentElement.classList.contains("is-immersive")).toBe(false);
+    expect(still().style.transform).toContain("scale(2)");
+    tap(stage);
+    expect(hidden()).toBe(true);
+  });
+
+  it("pinching in does not hide the chrome", () => {
+    const { stage } = setup();
+    fireEvent.touchStart(stage, touches([400, 384], [600, 384]));
+    fireEvent.touchMove(stage, touches([450, 384], [550, 384]));
+    expect(still().style.transform).toContain("scale(0.5)");
+    fireEvent.touchEnd(stage, touches());
+    expect(still().style.transform).toBe("translate(0px, 0px) scale(1)");
+    expect(hidden()).toBe(false);
+  });
+
+  it("fingers lifting one after the other is not a tap, and the photo stays put under the last one", () => {
+    const { stage } = setup();
+    fireEvent.touchStart(stage, touches([462, 384], [562, 384]));
+    fireEvent.touchMove(stage, touches([312, 484], [712, 484]));
+    const before = still().style.transform;
+    fireEvent.touchEnd(stage, touches([712, 484]));
+    fireEvent.touchMove(stage, touches([712, 484]));
+    expect(still().style.transform).toBe(before);
+    expect(still().style.transition).toBe("");
+    fireEvent.touchEnd(stage, touches());
+    wait(1000);
+    expect(hidden()).toBe(true);
+  });
+
+  it("a second finger takes over a started swipe without a jump", () => {
+    const { stage } = setup();
+    fireEvent.touchStart(stage, touches([500, 384]));
+    fireEvent.touchMove(stage, touches([470, 384]));
+    fireEvent.touchStart(stage, touches([470, 384], [570, 384]));
+    expect((document.querySelector(".mobile-viewer__strip") as HTMLElement).style.transform).toContain("+ 0px");
+    expect(still().style.transform).toBe("translate(-30px, 0px) scale(1)");
+  });
+
+  it("a swipe during the page settle lands that page at once instead of being ignored", () => {
+    stubMatchMedia(false);
+    const { stage, onIndexChange } = setup();
+    drag(stage, [600, 200], [300, 200], 200);
+    expect(onIndexChange).not.toHaveBeenCalled();
+    fireEvent.touchStart(stage, touches([600, 200]));
+    expect(onIndexChange).toHaveBeenCalledTimes(1);
+    wait(1000);
+    expect(onIndexChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("the photo-only state stays black while dragging down to close", () => {
+    const { stage, onClose } = setup();
+    tap(stage);
+    fireEvent.touchStart(stage, touches([300, 200]));
+    fireEvent.touchMove(stage, touches([300, 260]));
+    expect(screen.getByTestId("mobile-viewer").style.backgroundColor).toContain("--color-black");
+    fireEvent.touchMove(stage, touches([300, 340]));
+    fireEvent.touchEnd(stage, touches());
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  describe("drag down while zoomed", () => {
+    // Moves in steps, like a finger, then holds so release velocity is 0.
+    function pull(stage: HTMLElement, dx: number, dy: number) {
+      fireEvent.touchStart(stage, touches([400, 100]));
+      for (let i = 1; i <= 20; i++) {
+        wait(16);
+        fireEvent.touchMove(stage, touches([400 + (dx * i) / 20, 100 + (dy * i) / 20]));
+      }
+      wait(200);
+      fireEvent.touchMove(stage, touches([400 + dx, 100 + dy]));
+    }
+    const release = (stage: HTMLElement) => fireEvent.touchEnd(stage, touches());
+
+    it("only pans until the edge, and a bit past it still springs back", () => {
+      const { stage, onClose } = setup();
+      pinchTo2x(stage);
+      pull(stage, 0, 300);
+      expect(still().style.transform).toContain("translate(0px, 300px)");
+      release(stage);
+      pull(stage, 0, 120); // 84 px to the edge, 36 px past it
+      expect(stage.style.transform).toBe("");
+      release(stage);
+      expect(still().style.transform).toBe("translate(0px, 384px) scale(2)");
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("closes once pulled past the edge, the extra slack and the close distance", () => {
+      const { stage, onClose } = setup();
+      pinchTo2x(stage);
+      pull(stage, 0, 384 + 48 + 130);
+      expect(stage.style.transform).toMatch(/^translate\(0px, \d/);
+      release(stage);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("pulling back up hands the finger back to the pan", () => {
+      const { stage, onClose } = setup();
+      pinchTo2x(stage);
+      pull(stage, 0, 560);
+      fireEvent.touchMove(stage, touches([400, 300]));
+      expect(stage.style.transform).toBe("");
+      expect(still().style.transform).toContain("translate(0px, 200px)");
+      release(stage);
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("a mostly sideways pan never closes", () => {
+      const { stage, onClose } = setup();
+      pinchTo2x(stage);
+      pull(stage, 620, 600);
+      release(stage);
+      expect(onClose).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("MobileViewer interrupted gestures (#616)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    stubMatchMedia(false);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const REST = "translateX(calc(-100% - 16px + 0px))";
+  const strip = () => (document.querySelector(".mobile-viewer__strip") as HTMLElement).style;
+  const root = () => screen.getByTestId("mobile-viewer");
+  const touch = (x: number, y: number) => ({ touches: [{ clientX: x, clientY: y }] });
+  function setup() {
+    mockDetail({ a1: makeDetail("a1"), a2: makeDetail("a2"), a3: makeDetail("a3") });
+    const onIndexChange = vi.fn();
+    const onClose = vi.fn();
+    const items = [makeItem("a1"), makeItem("a2"), makeItem("a3")];
+    render(<MobileViewer libraryId={1} items={items} index={1} onIndexChange={onIndexChange} onClose={onClose} />);
+    return { stage: screen.getByTestId("mobile-viewer-stage"), onIndexChange, onClose };
+  }
+  function halfSwipe(stage: HTMLElement) {
+    fireEvent.touchStart(stage, touch(600, 300));
+    fireEvent.touchMove(stage, touch(480, 300));
+    expect(strip().transform).not.toBe(REST);
+  }
+
+  it.each<[string, (stage: HTMLElement) => void]>([
+    ["touchcancel", (stage) => fireEvent.touchCancel(stage, { touches: [] })],
+    ["pointercancel", (stage) => fireEvent.pointerCancel(stage)],
+    ["visibilitychange", () => fireEvent(document, new Event("visibilitychange"))],
+    ["pageshow", () => fireEvent(window, new Event("pageshow"))],
+    ["resize", () => fireEvent(window, new Event("resize"))],
+  ])("%s puts a half-swiped strip back on the current photo, at once", (_name, interrupt) => {
+    const { stage, onIndexChange } = setup();
+    halfSwipe(stage);
+    interrupt(stage);
+    expect(strip().transform).toBe(REST);
+    expect(strip().transition).toBe("");
+    // The rest of the abandoned touch moves nothing.
+    fireEvent.touchMove(stage, touch(300, 300));
+    fireEvent.touchEnd(stage, { touches: [] });
+    expect(strip().transform).toBe(REST);
+    expect(onIndexChange).not.toHaveBeenCalled();
+  });
+
+  it("leaving during the page settle lands that page, once", () => {
+    const { stage, onIndexChange } = setup();
+    drag(stage, [600, 300], [300, 300], 200);
+    expect(onIndexChange).not.toHaveBeenCalled();
+    fireEvent(document, new Event("visibilitychange"));
+    expect(onIndexChange).toHaveBeenCalledExactlyOnceWith(2);
+    expect(strip().transform).toBe(REST);
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(onIndexChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("a cancelled swipe up (going to the Home Screen) unmounts the Info sheet and leaves the top buttons working", () => {
+    const { stage, onClose } = setup();
+    fireEvent.touchStart(stage, touch(300, 700));
+    fireEvent.touchMove(stage, touch(300, 680));
+    expect(root().className).toContain("has-info");
+    fireEvent.touchCancel(stage, { touches: [] });
+    act(() => void vi.advanceTimersByTime(400));
+    expect(root().className).not.toContain("has-info");
+    expect(root()).not.toHaveAttribute("data-info-motion");
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menu", { name: "More" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("a cancelled close drag puts the photo back", () => {
+    const { stage, onClose } = setup();
+    fireEvent.touchStart(stage, touch(300, 200));
+    fireEvent.touchMove(stage, touch(300, 360));
+    expect(stage.style.transform).not.toBe("");
+    fireEvent.touchCancel(stage, { touches: [] });
+    expect(stage.style.transform).toBe("");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("coming back keeps the zoom", () => {
+    const { stage } = setup();
+    const still = () => (document.querySelector(".viewer-still") as HTMLElement).style.transform;
+    fireEvent.touchStart(stage, { touches: [{ clientX: 462, clientY: 384 }, { clientX: 562, clientY: 384 }] });
+    fireEvent.touchMove(stage, { touches: [{ clientX: 412, clientY: 384 }, { clientX: 612, clientY: 384 }] });
+    fireEvent.touchEnd(stage, { touches: [] });
+    expect(still()).toContain("scale(2)");
+    fireEvent(document, new Event("visibilitychange"));
+    expect(still()).toContain("scale(2)");
   });
 });

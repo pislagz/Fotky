@@ -6,7 +6,8 @@ export const CHROME_FADE_MS = 200;
 // Video playback hides the bars after this long without a tap / pointer move.
 export const CHROME_AUTOHIDE_MS = 2500;
 
-// Whether the viewer bars are hidden. `toggle` is the iPhone single tap;
+// Whether the viewer bars are hidden. `toggle` is the iPhone single tap, `hide`
+// its pinch zoom (#616),
 // `reveal` is a pointer move on desktop. While a video plays (`autoHide`)
 // every reveal re-arms a 2.5 s timer; when playback stops the bars return.
 export function useChromeVisibility(autoHide: boolean) {
@@ -56,5 +57,10 @@ export function useChromeVisibility(autoHide: boolean) {
     }
   }, [reveal, disarm, set]);
 
-  return { hidden, toggle, reveal };
+  const hide = useCallback(() => {
+    disarm();
+    if (!hiddenRef.current) set(true);
+  }, [disarm, set]);
+
+  return { hidden, toggle, reveal, hide };
 }
