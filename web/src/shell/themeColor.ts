@@ -51,6 +51,12 @@ export function resampleStatusBar(): void {
   };
 }
 
+// #616: the strip behind the clock goes black with the photo-only viewer.
+export function setImmersiveStatusBar(on: boolean): void {
+  document.documentElement.classList.toggle("is-immersive", on);
+  resampleStatusBar();
+}
+
 export function installThemeColor(): void {
   syncThemeColor();
   window.matchMedia(DARK_QUERY).addEventListener("change", () => {

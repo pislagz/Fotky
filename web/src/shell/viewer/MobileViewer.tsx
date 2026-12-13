@@ -26,6 +26,7 @@ import { formatShortPlaceName } from "./viewerInfo";
 import { type ViewerTitle, formatViewerTitle } from "./viewerTitle";
 import { useChromeVisibility } from "./useChromeVisibility";
 import { useBarHeightVar } from "../useBarHeightVar";
+import { setImmersiveStatusBar } from "../themeColor";
 
 export interface ViewerProps {
   libraryId: number;
@@ -90,6 +91,10 @@ interface Gesture {
   // A second finger joined this touch, so its release is never a tap.
   multiTouch: boolean;
   startT: number;
+  // Stage size when the finger went down; the stage itself moves during a close drag.
+  box: g.Size;
+  // Where the finger was when a pan past the zoomed photo's edge became a close drag (#616).
+  closeFrom: g.Point | null;
 }
 
 // P1.16 mobile Viewer (ios17-viewer.png): full-bleed stage, swipe
@@ -110,7 +115,6 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
   // last frame so the close continues from where the finger left the photo.
   const { zoomOut } = useZoomTransition({ rootRef, stageRef, item });
   const { closing, dismiss } = useDismiss<ZoomFrame>(onCloseNow, zoomOut);
-  const onClose = useCallback(() => dismiss(), [dismiss]);
   const linkShared = useLibraryShared(libraryId);
   const { detail, failed: detailFailed } = useAssetDetailState(libraryId, item?.id ?? null);
   const lastTitle = useRef<ViewerTitle | null>(null);
@@ -144,6 +148,25 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
   // True while a release (settle, spring-back, tap zoom) animates.
   const [animating, setAnimating] = useState(false);
   const scale = view.scale;
+  const zoomed = scale > g.ZOOM_MIN + 0.01;
+  // The close zoom shrinks the stage onto the tile, so a zoomed photo has to
+  // return to fit on the way or it lands cropped.
+  const closeViewer = useCallback(
+    (from?: ZoomFrame) => {
+      if (zoomed) {
+        setAnimating(!prefersReducedMotion());
+        setView(g.FIT);
+      }
+      dismiss(from);
+    },
+    [dismiss, zoomed],
+  );
+  const onClose = useCallback(() => closeViewer(), [closeViewer]);
+  useEffect(() => {
+    if (!chromeHidden) return;
+    setImmersiveStatusBar(true);
+    return () => setImmersiveStatusBar(false);
+  }, [chromeHidden]);
   const infoButtonRef = useRef<HTMLButtonElement | null>(null);
   // D59: the library behind is inert while the Viewer is open; focus goes back
   // to the thumbnail it was opened from.
@@ -193,7 +216,8 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
     const stageW = rect?.width || window.innerWidth;
     const stageTop = rect?.top ?? 0;
     const root = rootRef.current;
-    const top = stageTop + targetH;
+    // The stage fills the screen (#616); the cards keep their place below the top bar.
+    const top = (topBarRef.current?.offsetHeight ?? 0) + targetH;
     const layout = g.infoPhotoLayout(fitOf({ w: stageW, h: stageH }), { w: stageW, h: stageH, top: stageTop }, top);
     root?.style.setProperty("--info-photo-scale", String(layout.scale));
     root?.style.setProperty("--info-photo-ty", `${layout.ty}px`);
@@ -309,12 +333,15 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
     longPressed: false,
     multiTouch: false,
     startT: 0,
+    box: { w: 0, h: 0 },
+    closeFrom: null,
   });
   // Single tap toggles the chrome, but only once no second tap can follow
   // (#214 double-tap zoom): the toggle waits DOUBLE_TAP_MS and a double tap,
   // a pinch or a new drag cancels it.
   const tapTimer = useRef<number | null>(null);
   const committing = useRef(false);
+  const finishCommit = useRef<(() => void) | null>(null);
   const settleTimer = useRef<number | null>(null);
   const longPressTimer = useRef<number | null>(null);
 
@@ -405,22 +432,37 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
 
   function onTouchStart(event: TouchEvent) {
     clearLongPress();
+    // A new swipe during the page settle lands that page now, so the finger is never ignored (#616).
+    if (committing.current && event.touches.length === 1) finishCommit.current?.();
     if (committing.current) return;
     const state = gesture.current;
-    const { centre } = stageBox();
+    const { box, centre } = stageBox();
     setAnimating(false);
     state.longPressed = false;
     if (event.touches.length === 2) {
       clearTapTimer();
       state.multiTouch = true;
       state.lastTapTime = 0;
-      state.mode = "pinch";
+      state.closeFrom = null;
+      if (infoMounted && (state.mode === "swipeup" || state.mode === "dismiss")) settleInfo(infoOpen);
+      // Nothing to zoom: a video has its own controls, and Info frames the photo itself.
+      const canPinch = !media.isVideo && !infoMounted;
+      state.mode = canPinch ? "pinch" : "none";
+      // The first finger may already have moved the page or the photo; the pinch
+      // takes that offset over so nothing jumps.
+      setPageDx(0);
+      setDrag({ x: 0, y: 0 });
+      if (!canPinch) return;
       state.pinchD0 = distance(event.touches[0], event.touches[1]);
       state.pinchMid0 = midpoint(event.touches[0], event.touches[1], centre);
-      state.view0 = view;
+      state.view0 = { scale: view.scale, x: view.x + pageDx + drag.x, y: view.y + drag.y };
+      setView(state.view0);
       return;
     }
+    if (event.touches.length !== 1) return;
     const touch = event.touches[0];
+    state.box = box;
+    state.closeFrom = null;
     state.startX = touch.clientX;
     state.startY = touch.clientY;
     state.dx = 0;
@@ -429,13 +471,12 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
     state.startT = Date.now();
     state.samples = [{ x: touch.clientX, y: touch.clientY, t: Date.now() }];
     state.view0 = view;
-    state.mode = view.scale > g.ZOOM_MIN + 0.01 ? "pan" : "undecided";
+    state.mode = zoomed ? "pan" : "undecided";
     const now = Date.now();
     const nearLastTap =
       Math.hypot(touch.clientX - state.lastTapX, touch.clientY - state.lastTapY) < g.DOUBLE_TAP_SLOP_PX;
     if (now - state.lastTapTime < g.DOUBLE_TAP_MS && nearLastTap) {
-      const { box } = stageBox();
-      animate(() => setView((value) => g.toggleZoom(value, rel(touch, centre), fitOf(box), box)));
+      if (!media.isVideo) animate(() => setView((value) => g.toggleZoom(value, rel(touch, centre), fitOf(box), box)));
       state.lastTapTime = 0;
       state.mode = "none";
       clearTapTimer();
@@ -470,15 +511,10 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
     if (event.touches.length === 2 && state.mode === "pinch" && state.pinchD0 > 0) {
       const ratio = distance(event.touches[0], event.touches[1]) / state.pinchD0;
       const mid = midpoint(event.touches[0], event.touches[1], centre);
-      // Zoom about the pinch midpoint, and follow the midpoint as it moves.
-      const zoomed = g.zoomView(
-        { ...state.view0, x: state.view0.x + (mid.x - state.pinchMid0.x), y: state.view0.y + (mid.y - state.pinchMid0.y) },
-        state.view0.scale * ratio,
-        mid,
-        fitOf(box),
-        box,
-      );
-      setView(zoomed);
+      const next = g.pinchView(state.view0, ratio, state.pinchMid0, mid);
+      setView(next);
+      // #616: zooming in leaves only the photo.
+      if (ratio > 1.02 && next.scale > g.ZOOM_MIN + 0.01) chrome.hide();
       return;
     }
     if (event.touches.length !== 1) return;
@@ -508,8 +544,19 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
     } else if (state.mode === "swipeup") {
       if (!infoOpen) setInfoProgress(g.clamp(-dy / infoTravel.current, 0, 1));
     } else if (state.mode === "pan") {
-      const bounds = g.panBounds(state.view0.scale, fitOf(box), box);
-      setView({ scale: state.view0.scale, ...g.clampPan({ x: state.view0.x + dx, y: state.view0.y + dy }, bounds) });
+      if (state.closeFrom && touch.clientY < state.closeFrom.y) {
+        state.closeFrom = null;
+        setDrag({ x: 0, y: 0 });
+      }
+      if (state.closeFrom) {
+        setDrag({ x: touch.clientX - state.closeFrom.x, y: touch.clientY - state.closeFrom.y });
+      } else {
+        const pan = g.panView(state.view0, dx, dy, fitOf(state.box), state.box);
+        setView(pan.view);
+        if (pan.pastTop > g.ZOOM_CLOSE_SLACK_PX && dy > Math.abs(dx)) {
+          state.closeFrom = { x: touch.clientX, y: touch.clientY };
+        }
+      }
     }
   }
 
@@ -524,14 +571,18 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
     committing.current = true;
     setAnimating(true);
     setPageDx(target);
-    settleTimer.current = window.setTimeout(() => {
+    const finish = () => {
+      if (settleTimer.current !== null) window.clearTimeout(settleTimer.current);
       settleTimer.current = null;
+      finishCommit.current = null;
       committing.current = false;
       // One batch: the strip jumps back to centre as the new item takes it.
       setAnimating(false);
       setPageDx(0);
       onIndexChange(nextIndex);
-    }, g.PAGE_SETTLE_MS);
+    };
+    finishCommit.current = finish;
+    settleTimer.current = window.setTimeout(finish, g.PAGE_SETTLE_MS);
   }
 
   function onTouchEnd(event: TouchEvent) {
@@ -541,15 +592,19 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
     const state = gesture.current;
     if (event.touches.length > 0) {
       if (state.mode === "pinch") {
-        // One finger left after a pinch: settle the zoom, then pan with it.
+        // One finger left after a pinch: it pans from exactly where the photo
+        // is (no settle under a moving finger); the last release settles.
         const { box } = stageBox();
-        const settled = g.settleView(view, fitOf(box), box);
-        animate(() => setView(settled));
         const rest = event.touches[0];
         state.startX = rest.clientX;
         state.startY = rest.clientY;
-        state.view0 = settled;
-        state.mode = settled.scale > g.ZOOM_MIN + 0.01 ? "pan" : "none";
+        state.dx = 0;
+        state.dy = 0;
+        state.samples = [{ x: rest.clientX, y: rest.clientY, t: Date.now() }];
+        state.box = box;
+        state.view0 = view;
+        state.mode = zoomed ? "pan" : "none";
+        if (!zoomed) animate(() => setView(g.FIT));
       }
       return;
     }
@@ -566,6 +621,8 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
       (mode === "undecided" || mode === "pan") &&
       Math.hypot(state.dx, state.dy) < TAP_SLOP_PX &&
       !state.longPressed &&
+      // Fingers rarely lift together: the last one up after a pinch is not a tap.
+      !(mode === "pan" && state.multiTouch) &&
       !onControl
     ) {
       // Info open: a tap on the photo puts it back, like iOS.
@@ -590,7 +647,18 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
       return;
     }
     const velocity = g.velocityOf(state.samples);
-    if (mode === "page") {
+    if (mode === "pan") {
+      const from = state.closeFrom;
+      state.closeFrom = null;
+      if (from && g.shouldDismiss(drag.y, velocity.y)) {
+        closeViewer(dragFrame(drag, g.dismissLook(drag.y).scale));
+        return;
+      }
+      animate(() => {
+        setDrag({ x: 0, y: 0 });
+        setView((value) => g.settleView(value, fitOf(state.box), state.box));
+      });
+    } else if (mode === "page") {
       const decision = g.pageDecision(state.dx, velocity.x, box.w, index > 0, index < items.length - 1);
       if (decision === "stay") {
         animate(() => setPageDx(0));
@@ -601,7 +669,7 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
       if (infoOpen) {
         settleInfo(g.infoSettles(infoP.current, -velocity.y));
       } else if (g.shouldDismiss(state.dy, velocity.y)) {
-        dismiss(dragFrame(drag, g.dismissLook(drag.y).scale));
+        closeViewer(dragFrame(drag, g.dismissLook(drag.y).scale));
       } else {
         animate(() => setDrag({ x: 0, y: 0 }));
       }
@@ -609,6 +677,45 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
       if (!infoOpen) settleInfo(g.infoSettles(infoP.current, -velocity.y));
     }
   }
+
+  // iOS takes a touch away without a touchend (going home, Control Centre, a call),
+  // and the strip then stayed wherever the finger had dragged it (#616). Everything
+  // a finger was holding goes back to rest; a page already on its way lands now.
+  function cancelGesture() {
+    if (closing) return;
+    clearLongPress();
+    media.stopShowOriginal();
+    media.stopLive();
+    const state = gesture.current;
+    state.mode = "none";
+    state.closeFrom = null;
+    if (rootRef.current?.dataset.infoMotion === "drag") settleInfo(infoOpen);
+    if (committing.current) {
+      finishCommit.current?.();
+      return;
+    }
+    const { box } = stageBox();
+    setAnimating(false);
+    setPageDx(0);
+    setDrag({ x: 0, y: 0 });
+    setView((value) => g.settleView(value, fitOf(box), box));
+  }
+
+  // Not every interruption sends a cancel event, so leaving, coming back and
+  // resizing snap the strip as well.
+  const cancelRef = useRef(cancelGesture);
+  cancelRef.current = cancelGesture;
+  useEffect(() => {
+    const snap = () => cancelRef.current();
+    document.addEventListener("visibilitychange", snap);
+    window.addEventListener("pageshow", snap);
+    window.addEventListener("resize", snap);
+    return () => {
+      document.removeEventListener("visibilitychange", snap);
+      window.removeEventListener("pageshow", snap);
+      window.removeEventListener("resize", snap);
+    };
+  }, []);
 
   function handleShare() {
     if (detail?.original_outside_library) return;
@@ -682,7 +789,7 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
       : undefined;
   const rootStyle = dismissing || animating
     ? ({
-        backgroundColor: `color-mix(in srgb, var(--color-bg) ${look.background * 100}%, transparent)`,
+        backgroundColor: `color-mix(in srgb, ${chromeHidden ? "var(--color-black)" : "var(--color-bg)"} ${look.background * 100}%, transparent)`,
         "--viewer-chrome-alpha": look.background,
         transition: animating ? `background-color ${springTransition}` : undefined,
       } as CSSProperties)
@@ -720,12 +827,10 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
           }}
         />
       )}
-      {/* #538: no top blur in the viewer or Info (only scrolling grids have one). The bottom
-          material is a sibling layer of the bar (the bar fades with opacity). */}
-      <div className="mobile-viewer__bar-bg mobile-viewer__bar-bg--bottom" aria-hidden />
+      {/* #538, #616: no bar material, top or bottom; only the controls are glass. */}
       <div ref={topBarRef} className={`mobile-viewer__topbar${moreOpen ? " has-more-open" : ""}`}>
         <button type="button" className="mobile-viewer__icon-button" onClick={onClose} aria-label="Close">
-          <Icon name="chevron" size={19} className="mobile-viewer__back-chevron" />
+          <Icon name="chevron" size={30} className="mobile-viewer__back-chevron" />
         </button>
         <div className="mobile-viewer__title" data-testid="viewer-title">
           {title.primary && <div className="mobile-viewer__title-primary">{title.primary}</div>}
@@ -740,7 +845,7 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
             aria-expanded={moreOpen}
             onClick={() => setMoreOpen((value) => !value)}
           >
-            <Icon name="more" size={18} />
+            <Icon name="more" size={29} />
           </button>
           {moreOpen && (
             <div
@@ -785,6 +890,8 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
           onTouchStart={onTouchStart}
           onTouchMove={onTouchMove}
           onTouchEnd={onTouchEnd}
+          onTouchCancel={cancelGesture}
+          onPointerCancel={cancelGesture}
         />
       )}
       <div
@@ -795,10 +902,12 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
         onTouchStart={onTouchStart}
         onTouchMove={onTouchMove}
         onTouchEnd={onTouchEnd}
+        onTouchCancel={cancelGesture}
+        onPointerCancel={cancelGesture}
       >
         <div className="mobile-viewer__strip" style={stripStyle}>
         {/* #488: keyed per item so each photo gets a fresh <img>. A reused one keeps painting the previous photo until the new file decodes, which flashed it over the swiped-to page. */}
-        <div className="mobile-viewer__page mobile-viewer__page--current" key={item.id}>
+        <div className={`mobile-viewer__page mobile-viewer__page--current${media.isVideo && media.videoPlaying ? " has-controls" : ""}`} key={item.id}>
         {media.isVideo ? (
           media.videoPlaying ? (
             <video
@@ -909,20 +1018,21 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
           onScrubbingChange={setScrubbing}
           onVideoScrub={scrubVideo}
         />
-        {/* Four fixed slots so a missing control never shifts the others. */}
+        {/* iOS positions: Share bottom left, Info where iOS has Delete. The app is
+            read-only, so the middle only says that the photo is a favorite: not a button. */}
         <div className="mobile-viewer__icon-row">
           <button type="button" className="mobile-library__glass-button mobile-viewer__bar-button" onClick={handleShare} aria-label="Share">
-            <Icon name="share" size={20} />
+            <Icon name="share" size={30} />
           </button>
-          {/* #131: read-only status (the library is view-only), not a button. */}
-          {item.favorite ? (
-            <span className="mobile-viewer__status" role="img" aria-label="Favorite">
-              <Icon name="favorite" size={20} filled />
+          {item.favorite && (
+            <span
+              className="mobile-library__glass-button mobile-viewer__bar-button mobile-viewer__favorite"
+              role="img"
+              aria-label="Favorite"
+            >
+              <Icon name="favorite" size={27} filled />
             </span>
-          ) : (
-            <span className="mobile-viewer__slot" aria-hidden />
           )}
-          <span className="mobile-viewer__slot" aria-hidden />
           <button
             ref={infoButtonRef}
             type="button"
@@ -931,7 +1041,7 @@ export default function MobileViewer({ libraryId, items, index, onIndexChange, o
             onClick={() => (infoOpen ? settleInfo(false) : setInfoOpen(true))}
             aria-label="Info"
           >
-            <Icon name="info" size={20} filled={infoOpen} />
+            <Icon name="info" size={27} filled={infoOpen} />
           </button>
         </div>
       </div>
