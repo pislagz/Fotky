@@ -1145,6 +1145,7 @@ describe("DesktopViewer two-finger swipe (#602)", () => {
     swipe(stage, []);
     settle();
     expect(onClose).not.toHaveBeenCalled();
-    expect(still.style.transform).toContain("translate(0px, 0px)");
+    // #617 anchors the zoom at the pointer, so only check it zoomed (no swipe).
+    expect(still.style.transform).toMatch(/scale\((?!1\))/);
   });
 });
