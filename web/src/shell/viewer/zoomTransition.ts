@@ -80,6 +80,23 @@ export function dragFrame(drag: Point, scale: number): ZoomFrame {
   return { dx: drag.x, dy: drag.y, scale, clip: NO_CLIP };
 }
 
+// The same for a photo that was zoomed inside the stage: the stage takes over the
+// photo's whole transform, cropped to the part its box was showing.
+export function zoomedDragFrame(view: Point & { scale: number }, stage: Size): ZoomFrame {
+  const inset = (length: number, shift: number) => Math.max(0, length / 2 - (length / 2 + shift) / view.scale);
+  return {
+    dx: view.x,
+    dy: view.y,
+    scale: view.scale,
+    clip: {
+      top: inset(stage.h, view.y),
+      right: inset(stage.w, -view.x),
+      bottom: inset(stage.h, -view.y),
+      left: inset(stage.w, view.x),
+    },
+  };
+}
+
 export function frameTransform(frame: ZoomFrame): string {
   return `translate(${frame.dx}px, ${frame.dy}px) scale(${frame.scale})`;
 }

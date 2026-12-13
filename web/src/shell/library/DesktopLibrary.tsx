@@ -1,3 +1,4 @@
+import { wheelMomentumActive } from "../viewer/wheelMomentumGuard";
 import { flowBusy } from "../export/exportModel";
 import { TileOverlays } from "./TileOverlays";
 import ZipStatus, { ZipRing } from "./ZipStatus";
@@ -654,6 +655,22 @@ export default function DesktopLibrary({
   }, [rows, loading, done, loadMore, selectSingle, oldestFirst]);
 
   const [viewerIndex, setViewerIndex] = useViewerIndex(items);
+  // #602: a swipe-close must hand the grid back exactly where it was when the
+  // photo opened, whatever momentum did meanwhile. Only when the viewer closes
+  // on the photo it opened on (arrow keys reveal other tiles on purpose).
+  const openedAtRef = useRef<{ top: number; index: number } | null>(null);
+  const lastViewerIndexRef = useRef<number | null>(null);
+  useEffect(() => {
+    const previous = lastViewerIndexRef.current;
+    lastViewerIndexRef.current = viewerIndex;
+    if (previous === null && viewerIndex !== null) {
+      openedAtRef.current = { top: scrollRef.current?.scrollTop ?? 0, index: viewerIndex };
+    } else if (previous !== null && viewerIndex === null) {
+      const opened = openedAtRef.current;
+      openedAtRef.current = null;
+      if (opened && opened.index === previous && wheelMomentumActive() && scrollRef.current) scrollRef.current.scrollTop = opened.top;
+    }
+  }, [viewerIndex]);
   // Set right before drilling a zoom level in, so the scroll effect below
   // can land on the opened tile's own row once the new view's rows exist.
   const [pendingScrollId, setPendingScrollId] = useState<string | null>(null);

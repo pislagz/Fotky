@@ -1,4 +1,7 @@
+import { type ZoomFrame, dragFrame, zoomedDragFrame } from "./zoomTransition";
+import { suppressOngoingWheel, suppressWheelMomentum, wheelMomentumViewerGone } from "./wheelMomentumGuard";
 import { flowBusy } from "../export/exportModel";
+import { flushSync } from "react-dom";
 import { type CSSProperties, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { AssetListItem } from "../../api";
 import { assetAlt } from "../assetAlt";
@@ -56,8 +59,19 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
   const item = items[index];
   // #220: zoom from / back into the tile of the item being shown.
   const { zoomOut } = useZoomTransition({ rootRef, stageRef, item });
-  const { closing, dismiss } = useDismiss(onCloseNow, zoomOut);
-  const onClose = useCallback(() => dismiss(), [dismiss]);
+  // #602: the photo's drag offset lives on the media inside the stage, so the
+  // stage itself is at rest when the close zoom measures it.
+  // The backdrop colour as the drag left it, for the close fade to start from.
+  const dragBackdrop = useRef<string | undefined>(undefined);
+  const zoomOutFromDrag = useCallback(
+    (from?: ZoomFrame) => zoomOut(from, { stageAtRest: true, backdropFrom: dragBackdrop.current }),
+    [zoomOut],
+  );
+  const { closing, dismiss } = useDismiss<ZoomFrame>(onCloseNow, zoomOutFromDrag);
+  const onClose = useCallback(() => {
+    suppressOngoingWheel(swipe.current.lastEventAt, swipe.current.lastDeltaY);
+    dismiss();
+  }, [dismiss]);
   const linkShared = useLibraryShared(libraryId);
   const { detail, failed: detailFailed } = useAssetDetailState(libraryId, item?.id ?? null);
   const lastTitle = useRef<ViewerTitle | null>(null);
@@ -70,6 +84,9 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
   const [videoRunning, setVideoRunning] = useState(false);
   const chrome = useChromeVisibility(media.isVideo && media.videoPlaying && videoRunning);
   const [view, setView] = useState<g.View>(g.FIT);
+  // #602: a zoomed photo pulled past its top edge: how it is drawn meanwhile
+  // (`view` keeps the zoom it springs back to) and the close swipe's travel.
+  const [pulled, setPulled] = useState<{ view: g.View; dy: number } | null>(null);
   const [animating, setAnimating] = useState(false);
   // #286: a page change slides (the neighbour follows the photo) for
   // PAGE_SETTLE_MS before the index moves; arrows and drags wait until then.
@@ -98,6 +115,7 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
   }, [item?.id]);
 
   useEffect(() => {
+    dropPull();
     setView(g.FIT);
     setAnimating(false);
     setPaging(false);
@@ -187,16 +205,30 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
     return { box, centre, fit };
   }
 
+  // Another gesture takes the photo over from a pull past the edge.
+  function dropPull() {
+    const st = swipe.current;
+    if (!st.closing && st.pull.past === 0) return;
+    if (st.timer !== null) window.clearTimeout(st.timer);
+    st.timer = null;
+    st.spent = true;
+    st.closing = false;
+    st.pull = g.NO_PULL;
+    setPulled(null);
+  }
+
   // Top-bar zoom: about the stage centre, through the same zoomView the wheel uses.
   function setZoom(next: number) {
     const { box, fit } = geometry();
     const scaleTo = g.clampZoom(next);
+    dropPull();
     setAnimating(false);
     setView(scaleTo <= g.ZOOM_MIN ? g.FIT : g.zoomView(viewRef.current, scaleTo, { x: 0, y: 0 }, fit, box));
   }
 
   function toggleZoom(event: MouseEvent) {
     const { box, centre, fit } = geometry();
+    dropPull();
     setAnimating(!prefersReducedMotion());
     setView((value) => g.toggleZoom(value, { x: event.clientX - centre.x, y: event.clientY - centre.y }, fit, box));
   }
@@ -235,6 +267,7 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
     return listenTrackpadPinch(stage, ({ factor, clientX, clientY }) => {
       const { centre } = geometry();
       pinch.focal = { x: clientX - centre.x, y: clientY - centre.y };
+      dropPull();
       setAnimating(false);
       if (pinch.raf === null) {
         pinch.target = viewRef.current.scale;
@@ -245,6 +278,153 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
     });
   });
 
+  // #602: two-finger trackpad swipe. At fit it drags the photo like the mouse
+  // does (down closes); zoomed in it pans, and pulling on past the top edge
+  // turns into the same close swipe. Native + non-passive so the browser
+  // never scrolls/overscrolls behind it. A swipe is a run of wheel events with
+  // gaps under WHEEL_GESTURE_GAP_MS. macOS "natural" scrolling (the default)
+  // reports fingers-down as negative deltaY, so the signs are flipped.
+  const swipe = useRef({
+    live: false, // false until a quiet gap: leftover momentum from before open is ignored
+    last: performance.now(),
+    lastEventAt: 0, // the last event's own timeStamp, for the momentum guard
+    lastDeltaY: 0,
+    dx: 0,
+    dy: 0,
+    spent: false, // dismiss has started: the momentum tail is ignored
+    closing: false, // zoomed in: the pull past the edge has become the close swipe
+    pull: g.NO_PULL,
+    fromEdge: false, // the swipe began with the photo at its top edge
+    coasting: g.NOT_COASTING,
+    samples: [] as g.Sample[],
+    timer: null as number | null,
+  });
+  // Hand the photo to the close zoom where the fingers left it: the zoom starts
+  // from that offset and the media goes back to rest in the same commit, so
+  // the stage's animation is the only thing moving it (no offset left over to
+  // land low and jump when the Viewer unmounts).
+  const closeFromSwipe = () => {
+    const { x, y, scale: s } = viewRef.current;
+    const { box } = geometry();
+    const st = swipe.current;
+    const from = st.closing
+      ? zoomedDragFrame(g.pulledView(viewRef.current, st.pull.past, st.dy, box), box)
+      : dragFrame({ x, y }, s);
+    suppressWheelMomentum(swipe.current.lastEventAt, swipe.current.lastDeltaY);
+    // The reset below drops the drag's thinned inline backdrop; read it first
+    // or the close fade would start from the full colour (a visible jump up).
+    dragBackdrop.current = rootRef.current ? getComputedStyle(rootRef.current).backgroundColor : undefined;
+    // flushSync: outside a React event handler the reset would otherwise commit
+    // after the zoom's first frame, drawing the offset twice for a frame.
+    flushSync(() => {
+      setAnimating(false);
+      setView(g.FIT);
+      setPulled(null);
+    });
+    dismiss(from);
+  };
+  const swipeHandler = useRef<(event: WheelEvent) => void>(() => {});
+  swipeHandler.current = (event) => {
+    if (event.ctrlKey || event.deltaMode !== 0) return; // pinch is listenTrackpadPinch's
+    event.preventDefault();
+    // The close zoom is flying: a late momentum event after a stall must not
+    // start a new drag on the photo it is carrying.
+    if (rootRef.current?.dataset.zoomClosing === "1") return;
+    const st = swipe.current;
+    const now = performance.now();
+    if (now - st.last >= g.WHEEL_GESTURE_GAP_MS) {
+      st.live = true;
+      st.spent = false;
+      st.dx = 0;
+      st.dy = 0;
+      st.samples = [];
+      st.closing = false;
+      st.pull = g.NO_PULL;
+      st.coasting = g.NOT_COASTING;
+      const { box, fit } = geometry();
+      st.fromEdge = g.atTopEdge(viewRef.current, fit, box);
+    }
+    st.last = now;
+    st.lastEventAt = event.timeStamp;
+    st.lastDeltaY = event.deltaY;
+    if (!st.live || st.spent || pageTimer.current !== null || endDragRef.current) return;
+    if (st.timer !== null) window.clearTimeout(st.timer);
+    st.timer = window.setTimeout(() => {
+      st.timer = null;
+      const zoomed = viewRef.current.scale > 1;
+      if (st.spent || (zoomed && !st.closing && st.pull.past === 0)) return;
+      const dismiss = (!zoomed || st.closing) && g.wheelFitDismisses({ dx: st.dx, dy: st.dy }, g.wheelVelocityY(st.samples));
+      st.spent = true;
+      if (dismiss) {
+        closeFromSwipe();
+        return;
+      }
+      setAnimating(!prefersReducedMotion());
+      if (zoomed) setPulled(null);
+      else setView(g.FIT);
+    }, g.WHEEL_GESTURE_GAP_MS);
+    const { box, fit } = geometry();
+    const zoomed = viewRef.current.scale > 1;
+    if (zoomed && !st.closing) {
+      // Momentum of a pan that only now reaches the edge stops there: closing
+      // takes fingers. A swipe that began at the edge counts whole, as at fit.
+      st.coasting = g.coastingStep(st.coasting, Math.hypot(event.deltaX, event.deltaY));
+      const counts = st.fromEdge || !g.isCoasting(st.coasting);
+      const next = g.zoomedWheelStep(viewRef.current, st.pull, { dx: -event.deltaX, dy: -event.deltaY }, fit, box, counts);
+      const { x, y } = viewRef.current;
+      // Nothing to move (momentum at the edge): leave a spring back running.
+      if (next.view.x === x && next.view.y === y && next.pull.past === 0 && st.pull.past === 0) return;
+      setAnimating(st.pull.past > 0 && !counts && !prefersReducedMotion());
+      st.pull = next.pull;
+      viewRef.current = next.view; // several events can arrive before a render
+      setView(next.view);
+      setPulled(next.pull.past > 0 ? { view: g.pulledView(next.view, next.pull.past, 0, box), dy: 0 } : null);
+      if (g.pullCloses(next.pull)) {
+        st.closing = true;
+        st.dx = 0;
+        st.dy = 0;
+        st.samples = [{ x: 0, y: 0, t: now }];
+      }
+      return;
+    }
+    st.dx -= event.deltaX;
+    st.dy -= event.deltaY;
+    st.samples.push({ x: st.dx, y: st.dy, t: now });
+    setAnimating(false);
+    if (zoomed) {
+      // Pushed back up: the photo is at its edge again, still being pulled.
+      if (st.dy < 0) {
+        st.closing = false;
+        st.pull = { past: Math.max(0, st.pull.past + st.dy), sideways: 0 };
+        st.dy = 0;
+      }
+      const view = g.pulledView(viewRef.current, st.pull.past, st.dy, box);
+      setPulled(st.pull.past > 0 ? { view, dy: st.dy } : null);
+      if (!st.closing) return;
+    } else setView(g.wheelFitView({ dx: st.dx, dy: st.dy }));
+    if (g.wheelFitDismisses({ dx: st.dx, dy: st.dy }, 0) && st.dy > g.DISMISS_DISTANCE_PX) {
+      // Past the threshold mid-swipe: close now rather than ride the momentum.
+      if (st.timer !== null) window.clearTimeout(st.timer);
+      st.timer = null;
+      st.spent = true;
+      closeFromSwipe();
+    }
+  };
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const listener = (event: WheelEvent) => swipeHandler.current(event);
+    stage.addEventListener("wheel", listener, { passive: false });
+    return () => {
+      stage.removeEventListener("wheel", listener);
+      const st = swipe.current;
+      if (st.timer !== null) window.clearTimeout(st.timer);
+      // Back and route changes unmount without dismissing first.
+      suppressOngoingWheel(st.lastEventAt, st.lastDeltaY);
+      wheelMomentumViewerGone();
+    };
+  }, []);
+
   // #267: the drag follows the mouse on the window, so leaving the stage
   // mid-drag still pans (clamped at the edge) instead of freezing the photo.
   const endDragRef = useRef<(() => void) | null>(null);
@@ -254,6 +434,7 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
   function onMediaMouseDown(event: MouseEvent) {
     if (event.button !== 0 || pageTimer.current !== null) return;
     event.preventDefault();
+    dropPull();
     setAnimating(false);
     endDragRef.current?.();
     const atFit = scale <= 1;
@@ -325,13 +506,17 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
     transform: `translateX(calc(${side * 100}% + ${side * g.PAGE_GAP_PX}px + ${pageX}px))`,
     transition: slide ?? (animating ? `transform ${g.SPRING_BACK_MS}ms ease-out` : undefined),
   });
+  const drawn = pulled?.view ?? view;
   const mediaTransform: CSSProperties = {
-    transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
+    transform: `translate(${drawn.x}px, ${drawn.y}px) scale(${drawn.scale})`,
     transition: slide ?? (animating ? `transform ${g.ZOOM_ANIM_MS}ms ease-out` : undefined),
     // #257: open hand when there is something to pan, closed while the button
     // is held, the plain arrow at fit (no click-to-zoom, only double-click).
     cursor: dragging ? "grabbing" : scale > 1 ? "grab" : "default",
   };
+  // The backdrop thins as the photo is pulled down (mouse drag or swipe).
+  const pullDown = pulled ? pulled.dy : scale <= 1 && !paging ? view.y : 0;
+  const backdrop = g.dismissLook(pullDown).background;
   const isFull = media.showingOriginal || media.wantsOriginal;
   const alt = assetAlt({ ...item, title: detail?.title });
   const stillSrc = media.showingOriginal ? media.showOriginalSrc : media.wantsOriginal ? media.originalSrc : media.previewSrc;
@@ -362,6 +547,7 @@ export default function DesktopViewer({ libraryId, items, index, onIndexChange, 
       ref={rootRef}
       tabIndex={-1}
       onMouseMove={chrome.reveal}
+      style={backdrop < 1 ? { background: `color-mix(in srgb, var(--color-viewer-bg) ${Math.round(backdrop * 100)}%, transparent)` } : undefined}
     >
       <div className={`desktop-viewer__topbar${chrome.hidden ? " is-chrome-hidden" : ""}`}>
         <div className="desktop-viewer__topbar-left">
